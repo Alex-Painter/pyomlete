@@ -81,6 +81,7 @@ export function WeekCard({
       )
       queryClient.setQueryData(['week'], null)
       void queryClient.invalidateQueries({ queryKey: ['lists'] })
+      void queryClient.invalidateQueries({ queryKey: ['week-ideas'] })
       showUndo({
         message: ideasComing
           ? `Made ${made.name}. New ideas join it as they're ready.`
