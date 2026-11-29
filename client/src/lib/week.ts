@@ -146,3 +146,24 @@ export function nextOpenDay(
 
 /** "August" */
 export const monthLong = (date: ISODate) => MONTH_LONG[toUTC(date).getUTCMonth()]
+
+/** One day's new meal, as `setDay` takes it. */
+export type DayChange = { date: ISODate; recipeId: string | null; status: PlanDay['status'] }
+
+/**
+ * Dragging the meal on `from` onto `to`: an open day takes it and `from`
+ * empties, a planned day swaps meals with `from`. A meal on an Out day turns
+ * it back to open, as the server does. Each day keeps its own Quick night,
+ * since that belongs to the evening. Empty when nothing would move.
+ */
+export function moveMeal(days: PlanDay[], from: ISODate, to: ISODate): DayChange[] {
+  const source = days.find((d) => d.date === from)
+  const target = days.find((d) => d.date === to)
+  if (!source?.recipe_id || !target || from === to || source.recipe_id === target.recipe_id) return []
+  return [
+    { date: to, recipeId: source.recipe_id, status: 'open' },
+    target.recipe_id
+      ? { date: from, recipeId: target.recipe_id, status: 'open' }
+      : { date: from, recipeId: null, status: source.status },
+  ]
+}

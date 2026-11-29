@@ -48,7 +48,8 @@ export type LibraryDay = {
  * The meal library, inline on Plan rather than in a sheet. On a week list it
  * picks the selected day's dinner, ranked by how well each meal fits that
  * evening with the reason on each row, and the top three on top; on a plain
- * list it adds meals. Rows can be dragged onto a day column on desktop.
+ * list it adds meals. Rows can be dragged onto a day: a column on desktop, the
+ * strip on a phone after a short hold.
  */
 export function DayLibrary({
   id,
@@ -346,7 +347,7 @@ function LibraryRow({
         }}
         className={cn(
           'flex min-h-[64px] w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-white',
-          draggable && 'select-none',
+          draggable && 'touch-row',
           mark === 'added' && 'bg-[#fdf6e3] hover:bg-[#fdf6e3]',
         )}
       >

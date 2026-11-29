@@ -14,7 +14,7 @@ import type { NewOp, QueuedOp } from '@/lib/offline'
 import { guessCategory } from '@/lib/guessCategory'
 import type { ParsedItem } from '@/lib/parseItems'
 import type { DayStatus, ISODate, ListDetail, ListItem, ListSummary, PlanDay } from '@/lib/types'
-import { dayLong } from '@/lib/week'
+import { dayLong, moveMeal as planMove } from '@/lib/week'
 import { useUndo } from '@/components/UndoToast'
 
 const UNDO_WINDOW_MS = 5000
@@ -222,6 +222,29 @@ export function useListActions(listId: string) {
   )
 
   /**
+   * Drag a meal from one evening to another: onto an open day it moves, onto
+   * a planned day the two swap. Applies at once, with Undo.
+   */
+  const moveMeal = useCallback(
+    (days: PlanDay[], from: ISODate, to: ISODate, titleOf: (recipeId: string) => string) => {
+      const changes = planMove(days, from, to)
+      if (changes.length === 0) return
+      const before = changes.map((c) => days.find((d) => d.date === c.date)!)
+      for (const c of changes) setDay(c)
+      const [, back] = changes
+      showUndo({
+        message: back.recipeId
+          ? `Swapped ${dayLong(from)} and ${dayLong(to)}`
+          : `Moved ${titleOf(changes[0].recipeId!)} to ${dayLong(to)}`,
+        onUndo: () => {
+          for (const d of before) setDay({ date: d.date, recipeId: d.recipe_id, status: d.status })
+        },
+      })
+    },
+    [setDay, showUndo],
+  )
+
+  /**
    * Mark a meal cooked, or not. Works offline; last write wins. Nothing else
    * on the list moves or hides because of it.
    */
@@ -298,6 +321,7 @@ export function useListActions(listId: string) {
     markOut,
     markQuick,
     clearDay,
+    moveMeal,
     setCooked,
     reorder,
   }
