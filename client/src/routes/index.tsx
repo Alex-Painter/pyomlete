@@ -25,9 +25,9 @@ export const Route = createFileRoute('/')({ component: HomePage })
 
 /**
  * Home: where you land, built as a stack of sections so v2 can add more
- * without a redesign. Today: meals to cook from the current list, your lists
- * (Plan a week is the most common action, so it stays above the fold, beside
- * New list for a plain list or a week ahead), then
+ * without a redesign. Today: your lists, led by the current list with its
+ * meals beside it ready to cook (Plan a week is the most common action, so it
+ * stays above the fold, beside New list for a plain list or a week ahead), then
  * Chef's week and Chef's picks (the proactive suggestions agent). Recent activity
  * and stats slot in as further sections below.
  */
@@ -93,6 +93,11 @@ function HomePage() {
   }
 
   const visible = lists?.filter((l) => !hidden.has(l.id))
+  // The current list (the one last added to, else the newest) leads, with its
+  // meals beside it; a deleted one hands over to the next while Undo shows.
+  const current = useCurrentList()
+  const featured = visible?.find((l) => l.id === current?.id) ?? visible?.[0]
+  const others = visible?.filter((l) => l.id !== featured?.id) ?? []
 
   return (
     <main className="min-h-screen bg-cream text-ink">
@@ -102,7 +107,6 @@ function HomePage() {
           subtitle="Plan the week, shop, cook."
         />
 
-        <CookFromList hidden={hidden} />
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Lists</h2>
           <div className="flex items-center gap-2">
@@ -150,48 +154,37 @@ function HomePage() {
           </p>
         )}
 
-        {visible && visible.length > 0 && (
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {visible.map((list) => (
-              <li key={list.id} className="relative">
-                <Link
-                  to="/list/$listId"
-                  params={{ listId: list.id }}
-                  className="block rounded-2xl border border-line bg-white p-4 pr-14 shadow-sm transition-all hover:border-primary hover:shadow-md"
-                >
-                  <div className="mb-1 flex items-baseline justify-between gap-3">
-                    <h2 className="truncate text-lg font-semibold">{list.name}</h2>
-                  </div>
-                  <p className="text-sm text-ink-muted">
-                    {list.recipes.length} meal{list.recipes.length === 1 ? '' : 's'} ·{' '}
-                    {list.item_count - list.checked_count} to get
-                    {list.checked_count > 0 && ` · ${list.checked_count} got`}
-                  </p>
-                  {list.item_count > 0 && (
-                    <div className="mt-3 h-1.5 w-full rounded-full bg-line">
-                      <div
-                        className="h-full rounded-full bg-primary transition-all"
-                        style={{ width: `${(list.checked_count / list.item_count) * 100}%` }}
-                      />
+        {featured && (
+          <CurrentList list={featured} onMore={() => setActionsFor(featured)} />
+        )}
+
+        {others.length > 0 && (
+          <>
+            <h3 className="mt-6 mb-3 text-sm font-semibold text-ink-muted">Other lists</h3>
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {others.map((list) => (
+                <li key={list.id} className="relative">
+                  <Link
+                    to="/list/$listId"
+                    params={{ listId: list.id }}
+                    className="block rounded-2xl border border-line bg-white p-4 pr-14 shadow-sm transition-all hover:border-primary hover:shadow-md"
+                  >
+                    <div className="mb-1 flex items-baseline justify-between gap-3">
+                      <h2 className="truncate text-lg font-semibold">{list.name}</h2>
                     </div>
-                  )}
-                  {list.recipes.length > 0 && (
-                    <p className="mt-3 line-clamp-2 text-sm text-ink-soft">
-                      {list.recipes.map((r) => r.title).join(' · ')}
-                    </p>
-                  )}
-                </Link>
-                <button
-                  type="button"
-                  aria-label={`More for ${list.name}`}
-                  onClick={() => setActionsFor(list)}
-                  className="absolute right-2 top-2 flex size-11 items-center justify-center rounded-full text-ink-muted hover:bg-sand hover:text-ink"
-                >
-                  <MoreHorizontal className="size-5" />
-                </button>
-              </li>
-            ))}
-          </ul>
+                    <ListCounts list={list} />
+                    <ListProgress list={list} />
+                    {list.recipes.length > 0 && (
+                      <p className="mt-3 line-clamp-2 text-sm text-ink-soft">
+                        {list.recipes.map((r) => r.title).join(' · ')}
+                      </p>
+                    )}
+                  </Link>
+                  <MoreButton list={list} onClick={() => setActionsFor(list)} />
+                </li>
+              ))}
+            </ul>
+          </>
         )}
 
         <WeekCard className="mt-8 mb-0" />
@@ -266,56 +259,124 @@ function weekChoice(w: { weekStart: ISODate; listId: string | null }, weekday: n
   return w.listId ? `Open ${name}` : name[0].toUpperCase() + name.slice(1)
 }
 
+function ListCounts({ list }: { list: ListSummary }) {
+  return (
+    <p className="text-sm text-ink-muted">
+      {list.recipes.length} meal{list.recipes.length === 1 ? '' : 's'} ·{' '}
+      {list.item_count - list.checked_count} to get
+      {list.checked_count > 0 && ` · ${list.checked_count} got`}
+    </p>
+  )
+}
+
+function ListProgress({ list }: { list: ListSummary }) {
+  if (list.item_count === 0) return null
+  return (
+    <div className="mt-3 h-1.5 w-full rounded-full bg-line">
+      <div
+        className="h-full rounded-full bg-primary transition-all"
+        style={{ width: `${(list.checked_count / list.item_count) * 100}%` }}
+      />
+    </div>
+  )
+}
+
+function MoreButton({ list, onClick }: { list: ListSummary; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`More for ${list.name}`}
+      onClick={onClick}
+      className="absolute right-2 top-2 flex size-11 items-center justify-center rounded-full text-ink-muted hover:bg-sand hover:text-ink"
+    >
+      <MoreHorizontal className="size-5" />
+    </button>
+  )
+}
+
 /**
- * The meals on the current list, one tap from Cook. Opening the app to cook
- * shouldn't mean opening the list first (less to think about at 6pm). A
- * cooked meal keeps its place and gets a mark, so what's left is easy to see.
+ * The current list and its meals as one card: the list on the left (opens
+ * Plan), its meals on the right, each one tap from Cook. Stacked on a phone,
+ * the list above a row of meals. Opening the app to cook or to shop starts from
+ * the same place, so there is one thing to look at rather than two sections
+ * that both say "this week". A cooked meal keeps its place and gets a mark, so
+ * what's left is easy to see.
  */
-function CookFromList({ hidden }: { hidden: Set<string> }) {
-  const current = useCurrentList()
+function CurrentList({ list, onMore }: { list: ListSummary; onMore: () => void }) {
   const { data: recipes } = useRecipes()
-  if (!current || hidden.has(current.id) || current.recipes.length === 0) return null
   const details = new Map(recipes?.map((r) => [r.id, r]))
 
   return (
-    <section aria-labelledby="cook-from-list" className="mb-8">
-      <h2 id="cook-from-list" className="mb-3 text-lg font-semibold">
-        Cook from {current.name}
-      </h2>
-      <ul className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-        {current.recipes.map((r) => {
-          const d = details.get(r.id)
-          return (
-            <li key={r.id} className="w-40 shrink-0 snap-start sm:w-auto">
-              <Link
-                to="/cook/$recipeId"
-                params={{ recipeId: r.id }}
-                search={{ list: current.id }}
-                aria-label={`Cook ${r.title}${r.cooked ? ', cooked' : ''}`}
-                className="relative block overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition-all hover:border-primary hover:shadow-md"
-              >
-                <RecipeThumb src={d?.image_url} title={r.title} className="aspect-[4/3] w-full" />
-                <CookedBadge cooked={r.cooked} className="left-2 top-2" />
-                <div className="p-3">
-                  <p className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5">{r.title}</p>
-                  <p className="mt-2 flex items-center gap-3 text-sm text-ink-muted">
-                    <span className="flex items-center gap-1 font-medium text-ink">
-                      <ChefHat className="size-4" />
-                      Cook
-                    </span>
-                    {d?.total_minutes != null && (
-                      <span className="flex items-center gap-1">
-                        <Clock className="size-3.5" />
-                        {d.total_minutes} min
-                      </span>
-                    )}
-                  </p>
-                </div>
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+    <section
+      aria-label={`Current list, ${list.name}`}
+      className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm lg:grid lg:grid-cols-[minmax(16rem,22rem)_1fr]"
+    >
+      <div className="relative border-b border-line lg:border-r lg:border-b-0">
+        <Link
+          to="/list/$listId"
+          params={{ listId: list.id }}
+          className="flex h-full flex-col p-4 pr-14 transition-colors hover:bg-cream/60"
+        >
+          <h3 className="mb-1 truncate text-xl font-semibold">{list.name}</h3>
+          <ListCounts list={list} />
+          <ListProgress list={list} />
+          <span className="mt-3 flex items-center gap-0.5 text-sm font-medium text-ink-soft lg:mt-auto lg:pt-4">
+            Open list
+            <ChevronRight className="size-4" />
+          </span>
+        </Link>
+        <MoreButton list={list} onClick={onMore} />
+      </div>
+
+      <div className="@container p-3 sm:p-4">
+        {list.recipes.length === 0 ? (
+          <Link
+            to="/list/$listId"
+            params={{ listId: list.id }}
+            className="flex h-full min-h-[6rem] items-center justify-center rounded-xl border border-dashed border-line px-4 text-center text-sm text-ink-muted hover:border-primary hover:text-ink"
+          >
+            No meals on this list yet. Open it to add some, and they'll be here to cook.
+          </Link>
+        ) : (
+          <ul
+            aria-label={`Cook from ${list.name}`}
+            className="no-scrollbar -mx-3 flex snap-x scroll-px-3 gap-3 overflow-x-auto px-3 pb-1 sm:-mx-4 sm:scroll-px-4 sm:px-4 @xl:mx-0 @xl:grid @xl:grid-cols-3 @xl:px-0 @3xl:grid-cols-4 @5xl:grid-cols-5"
+          >
+            {list.recipes.map((r) => {
+              const d = details.get(r.id)
+              return (
+                <li key={r.id} className="w-40 shrink-0 snap-start @xl:w-auto">
+                  <Link
+                    to="/cook/$recipeId"
+                    params={{ recipeId: r.id }}
+                    search={{ list: list.id }}
+                    aria-label={`Cook ${r.title}${r.cooked ? ', cooked' : ''}`}
+                    className="relative block h-full overflow-hidden rounded-xl border border-line bg-white transition-all hover:border-primary hover:shadow-md"
+                  >
+                    <RecipeThumb src={d?.image_url} title={r.title} className="aspect-[4/3] w-full" />
+                    <CookedBadge cooked={r.cooked} className="left-2 top-2" />
+                    <div className="p-3">
+                      <p className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-5">{r.title}</p>
+                      <p className="mt-2 flex items-center gap-3 text-sm text-ink-muted">
+                        <span className="flex items-center gap-1 font-medium text-ink">
+                          <ChefHat className="size-4" />
+                          Cook
+                        </span>
+                        {d?.total_minutes != null && (
+                          <span className="flex items-center gap-1">
+                            <Clock className="size-3.5" />
+                            {d.total_minutes} min
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   )
 }

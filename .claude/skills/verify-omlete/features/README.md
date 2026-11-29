@@ -30,7 +30,7 @@ Each feature file has an H1, a one-paragraph description, and then four H2s in t
 
 The app is organised by the four modes in `docs/PRINCIPLES.md` (Explore, Plan, Shop, Cook), plus Home and Settings.
 
-- [Shopping lists](./shopping-lists.md): Home (`/`: Cook from your list, Lists, Chef's picks) plus Plan and Shop. Create a list, quick-add and paste items, edit in a sheet, delete with Undo, shop offline. No key needed.
+- [Shopping lists](./shopping-lists.md): Home (`/`: Lists led by the current list and its meals, Chef's picks) plus Plan and Shop. Create a list, quick-add and paste items, edit in a sheet, delete with Undo, shop offline. No key needed.
 - [Discover and Cook](./discover-cook.md): Chef's suggestion cards (save, add to list, dismiss) and step-by-step cooking with timers and a rating. Refresh needs real keys.
 - [Recipe library](./recipes.md): search, open, rate, add to a list, edit and delete recipes. No API key needed.
 - [Settings: aisles](./settings-categories.md): add, rename, reorder and delete aisles. No API key needed.
