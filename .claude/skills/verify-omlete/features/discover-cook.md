@@ -17,7 +17,7 @@ Discover (`/discover`) is a feed of suggestion cards grouped into shelves, fille
 ## How to get to it (user POV)
 
 - The `Discover` tab or nav link, or `See all` beside Chef's picks on Home.
-- Home's `Cook from <list>` cards, a recipe page's `Cook` button, or `Cook` on a meal in a list.
+- The meal cards in Home's current list card, a recipe page's `Cook` button, or `Cook` on a meal in a list.
 
 ## Driving it with omlete-verify browse
 
@@ -31,7 +31,7 @@ curl -s -X POST http://127.0.0.1:8000/api/suggestions/ -H 'Content-Type: applica
 - **Feed and dismiss.** Run `$V browse /discover --label discover-dismiss --expect "Miso salmon with greens" --click-button "Not for me" --expect "Undo"`. After the toast, `curl -s http://127.0.0.1:8000/api/suggestions/` no longer lists it.
 - **Clear all.** Run `$V browse /discover --label discover-clear-all --expect "Miso salmon with greens" --click-button "Clear all" --expect "Cleared" --absent "Miso salmon with greens"`. Wait for the toast to expire before checking `GET /api/suggestions/`; the browser closing first skips the request.
 - **Cook a seeded recipe.** Run `$V browse /recipes --label recipe-cook --click-link "Verify Fixture Shakshuka" --expect-url '^/recipe/' --click-link "Cook" --expect-url '^/cook/' --click-button "Start cooking" --expect "Step 1 of 3" --click-button "Next" --expect "Start 10:00 timer"`. The last step ends on `How was it?`.
-- **Cook from Home.** With the Shakshuka on the current list (the last list opened, else the newest), Home shows `Cook from <list>` and a `Cook Verify Fixture Shakshuka` link straight to `/cook/<id>?list=<id>`.
+- **Cook from Home.** With the Shakshuka on the current list (the last list opened, else the newest), Home's current list card shows a `Cook Verify Fixture Shakshuka` link straight to `/cook/<id>?list=<id>`.
 
 ## Gotchas
 
