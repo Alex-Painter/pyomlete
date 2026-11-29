@@ -326,3 +326,8 @@ class PreferenceUpdate(BaseModel):
 class WeekPlanRequest(BaseModel):
     # Plan again even though a plan is waiting.
     fresh: bool = False
+
+
+class MakeWeekRequest(BaseModel):
+    # The evenings whose dinners go on the list; left out, all of them.
+    days: Optional[list[date]] = None

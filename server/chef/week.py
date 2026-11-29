@@ -29,7 +29,7 @@ from data_models import (
 from lib import analytics
 from lib.claude import OPUS, agent_model
 from services import lists, memory, settings
-from services.errors import Conflict, NotFound, Unreachable
+from services.errors import Conflict, Invalid, NotFound, Unreachable
 
 DINNERS = 5
 FROM_LIBRARY = 3
@@ -264,16 +264,29 @@ async def get(plan_id) -> WeekPlanDocument:
     return week
 
 
-async def make_list(plan_id, chat_id: str | None = None) -> tuple[ListDocument, str]:
+async def make_list(
+    plan_id, days: list[date] | None = None, chat_id: str | None = None
+) -> tuple[ListDocument, str]:
     """Turn a plan into the week's list, and answer it with the Undo id.
 
-    Their recipes go on their days at once, on the week's list if it already
-    has one. New ideas are saved in the background, as a Discover card is,
-    and land on their day when ready.
+    `days` picks which of the plan's dinners go on it; None means all of them.
+    A dinner left out goes nowhere, its evening stays open, and it teaches
+    Chef nothing. Their recipes go on their days at once, on the week's list
+    if it already has one. New ideas are saved in the background, as a
+    Discover card is, and land on their day when ready.
     """
     week = await get(plan_id)
     if week.status != "new":
         raise Conflict("This week has already been made into a list or skipped")
+    chosen = week.meals
+    if days is not None:
+        wanted = set(days)
+        unknown = wanted - {m.day for m in week.meals}
+        if unknown:
+            raise Invalid(f"The plan has no dinner on {', '.join(f'{d:%a %-d %b}' for d in sorted(unknown))}")
+        if not wanted:
+            raise Invalid("Choose at least one dinner for the list")
+        chosen = [m for m in week.meals if m.day in wanted]
 
     change = Change()
     lst = await ListDocument.find_one(ListDocument.week_start == week.week_of)
@@ -285,7 +298,7 @@ async def make_list(plan_id, chat_id: str | None = None) -> tuple[ListDocument, 
     await change.touching(WeekPlanDocument, week.id)
 
     ideas: list[SuggestionDocument] = []
-    for meal in week.meals:
+    for meal in chosen:
         if meal.recipe_id:
             recipe = await RecipeDocument.get(PydanticObjectId(meal.recipe_id))
             if recipe:
@@ -306,7 +319,12 @@ async def make_list(plan_id, chat_id: str | None = None) -> tuple[ListDocument, 
     week.status, week.list_id = "made", str(lst.id)
     await week.save()
     undo = await change.record(f"Made the list for the week of {week.week_of:%-d %b}", chat_id)
-    analytics.capture("week made into list", meals=len(week.meals), new_ideas=len(ideas))
+    analytics.capture(
+        "week made into list",
+        meals=len(chosen),
+        new_ideas=len(ideas),
+        left_out=len(week.meals) - len(chosen),
+    )
     # After recording, so Undo covers the list and the plan. A save that lands
     # after an Undo finds the plan no longer made and leaves the list alone.
     if start_save:
