@@ -1,4 +1,5 @@
-import { useDroppable } from '@dnd-kit/core'
+import { useDraggable, useDroppable } from '@dnd-kit/core'
+import { useCallback } from 'react'
 import { CalendarX, Moon } from 'lucide-react'
 import { RecipeThumb } from '@/components/RecipeThumb'
 import { dayKind, dayLong, dayOfMonth, dayShort, longDate } from '@/lib/week'
@@ -7,6 +8,8 @@ import { isBusyEvening } from '@/lib/calendarDays'
 import type { Evening } from '@/lib/calendarDays'
 import type { ISODate, PlanDay, RecipeSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
+
+type Variant = 'strip' | 'columns'
 
 type StripProps = {
   days: PlanDay[]
@@ -45,12 +48,13 @@ function describe(
 /**
  * The week at a glance: one button per evening. On a phone it's a compact
  * strip pinned under the header; at 1024px and wider the same days become
- * columns showing each meal, and a meal dragged onto a column plans it.
+ * columns showing each meal. A library meal dragged onto a day plans it, and
+ * a day's meal dragged onto another day moves there or swaps (`useDayDrag`).
  */
 export function WeekStrip({
   variant,
   ...props
-}: StripProps & { variant: 'strip' | 'columns' }) {
+}: StripProps & { variant: Variant }) {
   if (variant === 'columns') {
     return (
       <ol aria-label="This week" className="grid grid-cols-7 gap-2">
@@ -62,38 +66,94 @@ export function WeekStrip({
       </ol>
     )
   }
-  const { days, selected, today, recipes, onSelect, evenings } = props
   return (
     <ol aria-label="This week" className="grid grid-cols-7 gap-1">
-      {days.map((day) => {
-        const isSelected = day.date === selected
-        return (
-          <li key={day.date}>
-            <button
-              type="button"
-              aria-pressed={isSelected}
-              aria-label={describe(day, recipes.get(day.recipe_id ?? ''), today, evenings?.get(day.date))}
-              onClick={() => onSelect(day.date)}
-              className={cn(
-                'flex min-h-[60px] w-full flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-transparent py-1 transition-colors hover:bg-sand',
-                isSelected && 'border-primary bg-white shadow-sm hover:bg-white',
-              )}
-            >
-              <span
-                className={cn(
-                  'text-[11px] leading-none text-ink-muted',
-                  day.date === today && 'font-bold text-ink',
-                )}
-              >
-                {day.date === today ? 'Today' : dayShort(day.date)}
-              </span>
-              <span className="text-base font-semibold leading-tight">{dayOfMonth(day.date)}</span>
-              <DayIndicator kind={shownKind(day, evenings?.get(day.date))} />
-            </button>
-          </li>
-        )
-      })}
+      {props.days.map((day) => (
+        <li key={day.date}>
+          <StripDay day={day} {...props} />
+        </li>
+      ))}
     </ol>
+  )
+}
+
+/**
+ * Every day takes a dropped meal, and a planned day's meal can be picked up:
+ * dropped on an open day it moves there, on a planned day the two swap. A
+ * mouse picks it up after moving a few pixels, a finger after a short hold,
+ * so a tap still selects the day and the page still scrolls.
+ */
+function useDayDrag(day: PlanDay, variant: Variant) {
+  // Both variants are mounted, one hidden by CSS, so each needs its own ids.
+  const drop = useDroppable({
+    id: `${variant}:day:${day.date}`,
+    data: { date: day.date },
+  })
+  const drag = useDraggable({
+    id: `${variant}:meal:${day.date}`,
+    data: { date: day.date, recipeId: day.recipe_id },
+    disabled: day.recipe_id == null,
+  })
+  const { setNodeRef: setDrop } = drop
+  const { setNodeRef: setDrag } = drag
+  const ref = useCallback(
+    (node: HTMLElement | null) => {
+      setDrop(node)
+      setDrag(node)
+    },
+    [setDrop, setDrag],
+  )
+  return {
+    ref,
+    listeners: day.recipe_id == null ? {} : drag.listeners,
+    isOver: drop.isOver && !drag.isDragging,
+    isDragging: drag.isDragging,
+  }
+}
+
+function StripDay({
+  day,
+  selected,
+  today,
+  recipes,
+  onSelect,
+  evenings,
+}: StripProps & { day: PlanDay }) {
+  const { ref, listeners, isOver, isDragging } = useDayDrag(day, 'strip')
+  const isSelected = day.date === selected
+  return (
+    <button
+      ref={ref}
+      type="button"
+      {...listeners}
+      aria-pressed={isSelected}
+      aria-label={describe(
+        day,
+        recipes.get(day.recipe_id ?? ''),
+        today,
+        evenings?.get(day.date),
+      )}
+      onClick={() => onSelect(day.date)}
+      className={cn(
+        'touch-row flex min-h-[60px] w-full flex-col items-center justify-center gap-0.5 rounded-xl border-2 border-transparent py-1 transition-colors hover:bg-sand',
+        isSelected && 'border-primary bg-white shadow-sm hover:bg-white',
+        isOver && 'border-primary bg-[#fdf6e3]',
+        isDragging && 'opacity-40',
+      )}
+    >
+      <span
+        className={cn(
+          'text-[11px] leading-none text-ink-muted',
+          day.date === today && 'font-bold text-ink',
+        )}
+      >
+        {day.date === today ? 'Today' : dayShort(day.date)}
+      </span>
+      <span className="text-base font-semibold leading-tight">
+        {dayOfMonth(day.date)}
+      </span>
+      <DayIndicator kind={shownKind(day, evenings?.get(day.date))} />
+    </button>
   )
 }
 
@@ -110,23 +170,33 @@ function DayIndicator({ kind }: { kind: Shown }) {
   }
 }
 
-function DayColumn({ day, selected, today, recipes, onSelect, evenings }: StripProps & { day: PlanDay }) {
-  const { setNodeRef, isOver } = useDroppable({ id: `day:${day.date}`, data: { date: day.date } })
+function DayColumn({
+  day,
+  selected,
+  today,
+  recipes,
+  onSelect,
+  evenings,
+}: StripProps & { day: PlanDay }) {
+  const { ref, listeners, isOver, isDragging } = useDayDrag(day, 'columns')
   const evening = evenings?.get(day.date)
   const kind = shownKind(day, evening)
   const recipe = day.recipe_id ? recipes.get(day.recipe_id) : undefined
   const isSelected = day.date === selected
   return (
     <button
-      ref={setNodeRef}
+      ref={ref}
       type="button"
+      {...listeners}
       aria-pressed={isSelected}
       aria-label={describe(day, recipe, today, evening)}
       onClick={() => onSelect(day.date)}
       className={cn(
-        'flex h-full min-h-[150px] w-full flex-col overflow-hidden rounded-2xl border-2 border-line bg-white text-left shadow-sm transition-colors hover:border-ink-faint',
+        'touch-row flex h-full min-h-[150px] w-full flex-col overflow-hidden rounded-2xl border-2 border-line bg-white text-left shadow-sm transition-colors hover:border-ink-faint',
         isSelected && 'border-primary hover:border-primary',
         isOver && 'border-primary bg-[#fdf6e3]',
+        isDragging && 'opacity-40',
+        day.recipe_id != null && 'cursor-grab',
       )}
     >
       <span className="flex items-baseline justify-between gap-1 px-2 pb-1 pt-2">

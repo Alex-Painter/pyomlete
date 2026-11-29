@@ -3,6 +3,7 @@ import {
   addDays,
   defaultDay,
   longDate,
+  moveMeal,
   nextOpenDay,
   shortLabel,
   todayISO,
@@ -135,5 +136,57 @@ describe('weeksAhead', () => {
       { id: 'next', week_start: '2026-10-24' },
     ]
     expect(weeksAhead('2026-10-20', 5, lists).map((w) => w.listId)).toEqual([null, 'next', null])
+  })
+})
+
+describe('moveMeal', () => {
+  const start = '2026-11-29'
+  const [sun, mon, , wed, , , sat] = Array.from({ length: 7 }, (_, i) =>
+    addDays(start, i),
+  )
+
+  it('moves a meal onto an open day and empties the day it left', () => {
+    const days = week(start, [{}, { recipe_id: 'pasta' }])
+    expect(moveMeal(days, mon, wed)).toEqual([
+      { date: wed, recipeId: 'pasta', status: 'open' },
+      { date: mon, recipeId: null, status: 'open' },
+    ])
+  })
+
+  it('swaps two planned days', () => {
+    const days = week(start, [
+      {},
+      { recipe_id: 'pasta' },
+      {},
+      {},
+      {},
+      {},
+      { recipe_id: 'gnocchi' },
+    ])
+    expect(moveMeal(days, mon, sat)).toEqual([
+      { date: sat, recipeId: 'pasta', status: 'open' },
+      { date: mon, recipeId: 'gnocchi', status: 'open' },
+    ])
+  })
+
+  it('turns an Out evening back to open when a meal lands on it', () => {
+    const days = week(start, [{ status: 'out' }, { recipe_id: 'pasta' }])
+    expect(moveMeal(days, mon, sun)[0]).toEqual({
+      date: sun,
+      recipeId: 'pasta',
+      status: 'open',
+    })
+  })
+
+  it('does nothing for an empty day, the same day, or the same meal', () => {
+    const days = week(start, [
+      {},
+      { recipe_id: 'pasta' },
+      {},
+      { recipe_id: 'pasta' },
+    ])
+    expect(moveMeal(days, sun, mon)).toEqual([])
+    expect(moveMeal(days, mon, mon)).toEqual([])
+    expect(moveMeal(days, mon, wed)).toEqual([])
   })
 })

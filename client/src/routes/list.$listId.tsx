@@ -23,12 +23,13 @@ import {
   MouseSensor,
   TouchSensor,
   closestCenter,
+  pointerWithin,
   useDroppable,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core'
-import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
+import type { DragEndEvent, DragStartEvent, Modifier } from '@dnd-kit/core'
+import { restrictToVerticalAxis, restrictToWindowEdges, snapCenterToCursor } from '@dnd-kit/modifiers'
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ActionSheet } from '@/components/BottomSheet'
@@ -251,7 +252,7 @@ function PlanPage() {
       ]
     : []
 
-  return (
+  const page = (
     <main className="min-h-screen bg-cream text-ink">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-line bg-cream/95 backdrop-blur safe-area-top sm:top-14">
@@ -357,6 +358,14 @@ function PlanPage() {
       />
     </main>
   )
+
+  return selectedDay ? (
+    <WeekDragAndDrop list={list} recipesById={recipesById} actions={actions}>
+      {page}
+    </WeekDragAndDrop>
+  ) : (
+    page
+  )
 }
 
 type ListActions = ReturnType<typeof useListActions>
@@ -425,9 +434,6 @@ function WeekPlan({
   onPlanAnyway: () => void
 }) {
   const searchRef = useRef<HTMLInputElement>(null)
-  const [dragging, setDragging] = useState<RecipeSummary | null>(null)
-  // Mouse only: on a phone a held finger scrolls the library.
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }))
 
   const recipe = day.recipe_id ? recipesById.get(day.recipe_id) : undefined
   const planned = new Set(list.days.map((d) => d.recipe_id))
@@ -439,18 +445,6 @@ function WeekPlan({
   const swap = () => {
     searchRef.current?.focus({ preventScroll: true })
     document.getElementById('day-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  const onDragStart = ({ active }: DragStartEvent) => {
-    setDragging(recipesById.get(String(active.id).replace(/^recipe:/, '')) ?? null)
-  }
-
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    setDragging(null)
-    const overId = over ? String(over.id) : ''
-    const recipeId = String(active.id).replace(/^recipe:/, '')
-    if (!overId.startsWith('day:')) return
-    actions.setDay({ date: overId.slice(4), recipeId })
   }
 
   const markFor = (r: RecipeSummary): RowMark => (r.id === day.recipe_id ? 'added' : 'add')
@@ -470,12 +464,7 @@ function WeekPlan({
   )
 
   return (
-    <DndContext
-      sensors={sensors}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => setDragging(null)}
-    >
+    <>
       <div className="mx-auto max-w-page px-4 pb-10 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_clamp(340px,30%,30rem)] lg:items-start lg:gap-8 xl:gap-10">
         <div className={cn(view === 'week' ? 'block' : 'hidden', 'lg:block')}>
           {/* Pinned, so a meal deep in the library can still be dragged onto a day. */}
@@ -536,10 +525,65 @@ function WeekPlan({
           {items}
         </aside>
       </div>
+    </>
+  )
+}
 
-      <DragOverlay dropAnimation={null}>
+/**
+ * Dragging on a week list. A library meal dropped on a day plans it there; a
+ * day's meal dropped on another day moves there, or swaps with the meal
+ * already on it, with Undo. One context spans the header's strip and the
+ * page, so on a phone a meal held in the library or the strip can be dropped
+ * on any day in the strip. A mouse drags after a few pixels and a finger
+ * after a short hold, so taps pick and the page still scrolls.
+ */
+function WeekDragAndDrop({
+  list,
+  recipesById,
+  actions,
+  children,
+}: {
+  list: ListDetail
+  recipesById: Map<string, RecipeSummary>
+  actions: ListActions
+  children: ReactNode
+}) {
+  const [dragging, setDragging] = useState<RecipeSummary | null>(null)
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
+  )
+  const titleOf = (recipeId: string) => recipesById.get(recipeId)?.title ?? 'the meal'
+
+  const onDragStart = ({ active }: DragStartEvent) => {
+    const { recipe, recipeId } = (active.data.current ?? {}) as { recipe?: RecipeSummary; recipeId?: string }
+    setDragging(recipe ?? (recipeId ? recipesById.get(recipeId) : undefined) ?? null)
+    if ('vibrate' in navigator) navigator.vibrate(10)
+  }
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragging(null)
+    // Days carry their date; a day's meal carries its date too, a library row its recipe.
+    const to = (over?.data.current as { date?: ISODate } | undefined)?.date
+    if (!to) return
+    const { recipe, date } = (active.data.current ?? {}) as { recipe?: RecipeSummary; date?: ISODate }
+    if (date) actions.moveMeal(list.days, date, to, titleOf)
+    else if (recipe) actions.setDay({ date: to, recipeId: recipe.id })
+  }
+
+  return (
+    <DndContext
+      sensors={sensors}
+      // The day under the finger or pointer, not one the dragged card overlaps.
+      collisionDetection={pointerWithin}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setDragging(null)}
+    >
+      {children}
+      <DragOverlay dropAnimation={null} modifiers={[aboveFinger, restrictToWindowEdges]}>
         {dragging && (
-          <div className="flex w-64 items-center gap-2 rounded-xl border border-primary bg-white p-2 shadow-lg">
+          <div className="flex w-56 items-center gap-2 rounded-xl border border-primary bg-white p-2 shadow-lg">
             <RecipeThumb
               src={dragging.image_url}
               title={dragging.title}
@@ -551,6 +595,16 @@ function WeekPlan({
       </DragOverlay>
     </DndContext>
   )
+}
+
+/**
+ * The dragged meal floats just above the finger or pointer, so it never hides
+ * the day it's about to land on.
+ */
+const aboveFinger: Modifier = (args) => {
+  const t = snapCenterToCursor(args)
+  const lift = args.overlayNodeRect ? args.overlayNodeRect.height / 2 + 20 : 0
+  return { ...t, y: t.y - lift }
 }
 
 /** Meals on the week with no day yet. They're on the list all the same. */
