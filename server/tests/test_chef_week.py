@@ -214,6 +214,45 @@ async def test_make_the_list_puts_theirs_on_their_days_and_saves_the_new_ones(ap
     assert all([await week.still_wanted(c) for c in cards])
 
 
+async def test_only_the_dinners_chosen_go_on_the_list(api, saves):
+    recipes = await library()
+    model, _ = planner(a_week(recipes))
+    with model:
+        plan = (await api.post("/api/weeks/plan", json={})).json()
+    by_title = {m["title"]: m for m in plan["meals"]}
+    chosen = [by_title[recipes[0].title]["day"], by_title["Laksa"]["day"]]
+
+    made = (await api.post(f"/api/weeks/{plan['id']}/make", json={"days": chosen})).json()
+    lst = await ListDocument.get(made["list_id"])
+    assert {d.date.isoformat(): d.recipe_id for d in lst.days if d.recipe_id} == {
+        chosen[0]: str(recipes[0].id)
+    }
+    # The rest of the week's evenings stay open, and the other idea isn't made.
+    assert lst.recipes == [str(recipes[0].id)]
+    assert [c.title for c in await SuggestionDocument.find_all().to_list()] == ["Laksa"]
+    assert [call.args[0].title for call in saves.await_args_list] == ["Laksa"]
+    assert (await api.get("/api/weeks/current")).json() is None
+
+
+async def test_choosing_none_or_a_day_off_the_plan_is_refused(api):
+    recipes = await library()
+    model, _ = planner(a_week(recipes))
+    with model:
+        plan = (await api.post("/api/weeks/plan", json={})).json()
+    planned = {m["day"] for m in plan["meals"]}
+    off = next(
+        d.isoformat()
+        for i in range(7)
+        if (d := date.fromisoformat(plan["week_of"]) + timedelta(days=i)).isoformat() not in planned
+    )
+
+    assert (await api.post(f"/api/weeks/{plan['id']}/make", json={"days": []})).status_code == 400
+    assert (await api.post(f"/api/weeks/{plan['id']}/make", json={"days": [off]})).status_code == 400
+    # Nothing was made, so the card still waits.
+    assert (await api.get("/api/weeks/current")).json()["id"] == plan["id"]
+    assert await ListDocument.find_all().to_list() == []
+
+
 async def test_undo_takes_the_list_away_and_brings_the_card_back(api):
     recipes = await library()
     model, _ = planner(a_week(recipes))

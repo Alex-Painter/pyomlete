@@ -701,9 +701,15 @@ async def plan_week(ctx: RunContext[ChatDeps], fresh: bool = False) -> dict:
 
 @agent.tool
 @_reported
-async def make_week_list(ctx: RunContext[ChatDeps], plan_id: str) -> dict:
-    """Make the week's shopping list from a plan, as tapping Make the list does. New ideas become recipes in the background."""
-    lst, undo = await week.make_list(_oid(plan_id), chat_id=ctx.deps.chat_id)
+async def make_week_list(
+    ctx: RunContext[ChatDeps], plan_id: str, days: list[date] | None = None
+) -> dict:
+    """Make the week's shopping list from a plan, as tapping Make the list does. New ideas become recipes in the background.
+
+    `days` (ISO dates from the plan) keeps only those evenings' dinners, for
+    when they want some of the week and not all; leave it out for all of them.
+    """
+    lst, undo = await week.make_list(_oid(plan_id), days=days, chat_id=ctx.deps.chat_id)
     return {"done": f"Made {lst.name}", "undo": undo, "list_id": str(lst.id)}
 
 

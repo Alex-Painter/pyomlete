@@ -59,6 +59,7 @@ from lib.types import (
     SuggestionStatusUpdate,
     SuggestionsClearRequest,
     SuggestionsCreateRequest,
+    MakeWeekRequest,
     WeekPlanRequest,
     WeeklyPlanSettings,
 )
@@ -476,9 +477,9 @@ async def plan_week(body: WeekPlanRequest):
 
 
 @router.post("/weeks/{plan_id}/make")
-async def make_week_list(plan_id: PydanticObjectId):
-    """Make the week's list from the plan. `undo` is the id `POST /chef/actions/{id}/undo` takes."""
-    lst, undo = await week.make_list(plan_id)
+async def make_week_list(plan_id: PydanticObjectId, body: MakeWeekRequest | None = None):
+    """Make the week's list from the plan, or from the dinners on `days`. `undo` is the id `POST /chef/actions/{id}/undo` takes."""
+    lst, undo = await week.make_list(plan_id, days=body.days if body else None)
     return {"list_id": str(lst.id), "name": lst.name, "undo": undo}
 
 
