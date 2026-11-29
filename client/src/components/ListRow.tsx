@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent, Ref, TouchEvent } from 'react'
-import { Check, ChevronRight, Pencil, Trash2 } from 'lucide-react'
+import { Check, Pencil, Trash2 } from 'lucide-react'
 import { formatQuantity } from '@/lib/parseItems'
 import type { ListItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,9 @@ type GestureHandlers = {
  * - With `onEdit` (Plan), a tap on the row opens the edit sheet. The circle is
  *   its own control and the only thing that checks or unchecks.
  * - Without `onEdit` (Shop), a tap anywhere on the row checks it.
+ * - With `onDelete` and `onEdit` (Plan), a bin button at the end of the row
+ *   deletes it in one tap, on every screen size. There is no confirm: the Undo
+ *   toast that follows is the safety net. A tap anywhere else still edits.
  * - Swipe left for Delete and right for Edit, like iOS swipe actions, when
  *   those handlers are given. A short swipe snaps back; nothing is deleted
  *   without the Undo toast that follows.
@@ -214,13 +217,21 @@ export function ListRow({
             )}
           >
             {details}
-            <span
-              aria-hidden
-              className="-mr-2 flex size-11 shrink-0 items-center justify-center text-ink-muted"
-            >
-              <ChevronRight className="size-5" />
-            </span>
           </button>
+          {onDelete && (
+            <button
+              type="button"
+              aria-label={`Delete ${item.name}`}
+              title="Delete"
+              onClick={guarded(onDelete)}
+              className={cn(
+                'mr-1 flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger',
+                focusRing,
+              )}
+            >
+              <Trash2 className="size-[18px]" />
+            </button>
+          )}
         </div>
       ) : (
         <div

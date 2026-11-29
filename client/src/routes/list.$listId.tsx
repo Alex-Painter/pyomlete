@@ -782,6 +782,7 @@ function ItemsSection({
           items={checked}
           onToggle={(item) => actions.setChecked(item, false)}
           onEdit={onEdit}
+          onDelete={(item) => actions.removeItems([item], `Removed ${item.name}`)}
           onClear={() =>
             actions.removeItems(
               checked,
@@ -1073,11 +1074,13 @@ function GotItSection({
   items,
   onToggle,
   onEdit,
+  onDelete,
   onClear,
 }: {
   items: ListItem[]
   onToggle: (item: ListItem) => void
   onEdit: (item: ListItem) => void
+  onDelete: (item: ListItem) => void
   onClear: () => void
 }) {
   const [open, setOpen] = useState(true)
@@ -1109,6 +1112,7 @@ function GotItSection({
               item={item}
               onToggle={() => onToggle(item)}
               onEdit={() => onEdit(item)}
+              onDelete={() => onDelete(item)}
             />
           ))}
         </div>
