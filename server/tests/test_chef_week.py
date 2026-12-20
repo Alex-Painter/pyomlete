@@ -456,6 +456,42 @@ async def test_the_run_learns_then_plans_the_coming_week_once(api, monkeypatch):
     assert (await api.get("/api/weeks/current")).json()["id"] == str(plan.id)
 
 
+async def test_a_run_that_fails_shows_on_home_until_the_week_is_planned(api, monkeypatch):
+    recipes = await library()
+    monkeypatch.setattr(run.chef_memory, "distil", AsyncMock())
+    sunday = datetime.combine(date.today() + timedelta(days=(6 - date.today().weekday()) % 7), time(8, 30))
+    coming = week.next_week_from(sunday.date(), 5)
+    model, _ = planner([known(0, recipes[0])])
+    with model, pytest.raises(Exception):
+        await run.weekly(sunday)
+    assert (await api.get("/api/weeks/missed")).json() == {"week_of": coming.isoformat()}
+
+    # Planning it from Home clears it.
+    model, _ = planner(a_week(recipes))
+    with model:
+        r = await api.post("/api/weeks/plan", json={"week_of": coming.isoformat()})
+    assert r.json()["week_of"] == coming.isoformat()
+    assert (await api.get("/api/weeks/missed")).json() is None
+
+
+async def test_a_later_run_that_plans_clears_the_miss(api, monkeypatch):
+    recipes = await library()
+    monkeypatch.setattr(run.chef_memory, "distil", AsyncMock())
+    sunday = datetime.combine(date.today() + timedelta(days=(6 - date.today().weekday()) % 7), time(8, 30))
+    model, _ = planner([known(0, recipes[0])])
+    with model, pytest.raises(Exception):
+        await run.weekly(sunday)
+    model, _ = planner(a_week(recipes))
+    with model:
+        assert await run.weekly(sunday.replace(hour=9, minute=30)) is not None
+    assert (await UserSettingsDocument.find_one()).weekly_run_missed is None
+
+
+async def test_a_week_that_is_over_cannot_be_planned(api):
+    r = await api.post("/api/weeks/plan", json={"week_of": (date.today() - timedelta(days=8)).isoformat()})
+    assert r.status_code == 400
+
+
 async def test_the_run_leaves_a_week_already_seen_alone(api):
     recipes = await library()
     model, _ = planner(a_week(recipes))

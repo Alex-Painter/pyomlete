@@ -236,6 +236,8 @@ async def plan(
     have planned next week), or this one. Answers the plan and, when this call
     made or replaced it, the Undo id.
     """
+    if week_of is not None and week_of + timedelta(days=7) <= date.today():
+        raise Invalid("That week is over")
     if week_of is None:
         pending = await waiting()
         week_of = pending.week_of if pending else await current_week()

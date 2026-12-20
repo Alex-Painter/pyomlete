@@ -7,7 +7,7 @@ import { RecipeThumb } from '@/components/RecipeThumb'
 import { useUndo } from '@/components/UndoToast'
 import { ApiError, apiFetch, apiJson } from '@/lib/api'
 import { undoChange } from '@/lib/chef'
-import { useWeekPlan } from '@/lib/queries'
+import { useMissedWeek, useWeekPlan } from '@/lib/queries'
 import type { ISODate, WeekPlan } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { dayLong, dayShort, longDate } from '@/lib/week'
@@ -18,6 +18,8 @@ import { dayLong, dayShort, longDate } from '@/lib/week'
  * stays open. Nothing changes until Make the list, which puts the ticked
  * dinners on the list at once with Undo and never navigates on its own. Not this week hides the card and teaches Chef
  * nothing. With `offerToPlan`, and no week waiting, it offers to plan one.
+ * When Chef's weekly run failed to plan a week, it says so and offers to plan
+ * that week, wherever the card is.
  */
 export function WeekCard({
   offerToPlan = false,
@@ -30,6 +32,7 @@ export function WeekCard({
   const navigate = useNavigate()
   const showUndo = useUndo()
   const { data: week } = useWeekPlan()
+  const { data: missed } = useMissedWeek()
   // The evenings left out, for the plan they were chosen on: a new plan
   // starts with every dinner ticked again.
   const [leftOut, setLeftOut] = useState<{
@@ -47,13 +50,16 @@ export function WeekCard({
   }
 
   const plan = useMutation({
-    mutationFn: () =>
+    mutationFn: (weekOf?: ISODate) =>
       apiJson<WeekPlan>('/api/weeks/plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify(weekOf ? { week_of: weekOf } : {}),
       }),
-    onSuccess: (planned) => queryClient.setQueryData(['week'], planned),
+    onSuccess: (planned) => {
+      queryClient.setQueryData(['week'], planned)
+      queryClient.setQueryData(['week-missed'], null)
+    },
     onError: () =>
       showUndo({
         message: "Chef couldn't plan a week right now. Try again in a bit.",
@@ -128,7 +134,8 @@ export function WeekCard({
   }
 
   if (!week) {
-    if (!offerToPlan) return null
+    const missedWeek = missed?.week_of
+    if (!offerToPlan && !missedWeek) return null
     return (
       <section
         className={cn(
@@ -140,11 +147,13 @@ export function WeekCard({
         <p className="min-w-0 flex-1 text-sm text-ink-muted">
           {plan.isPending
             ? 'Chef is planning your week. This takes a minute.'
-            : 'Let Chef plan five dinners for this week: three you love and two new ones.'}
+            : missedWeek
+              ? `Chef couldn't plan your week from ${longDate(missedWeek)} on its own.`
+              : 'Let Chef plan five dinners for this week: three you love and two new ones.'}
         </p>
         <Button
           variant="outline"
-          onClick={() => plan.mutate()}
+          onClick={() => plan.mutate(missedWeek)}
           disabled={plan.isPending}
           className="min-h-[44px]"
         >
@@ -153,7 +162,7 @@ export function WeekCard({
           ) : (
             <Sparkles className="size-4" />
           )}
-          Plan my week
+          {missedWeek ? 'Plan it now' : 'Plan my week'}
         </Button>
       </section>
     )

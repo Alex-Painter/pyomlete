@@ -726,13 +726,14 @@ def _week_view(w: WeekPlanDocument) -> dict:
 
 @agent.tool
 @_reported
-async def plan_week(ctx: RunContext[ChatDeps], fresh: bool = False) -> dict:
+async def plan_week(ctx: RunContext[ChatDeps], fresh: bool = False, week_of: date | None = None) -> dict:
     """Propose this week's dinners as a card on Home and Discover: three of their recipes and two new ideas.
 
     Nothing goes on a list until they make it (make_week_list). A plan already
-    waiting is returned as it is unless `fresh`, which plans again.
+    waiting is returned as it is unless `fresh`, which plans again. `week_of`
+    plans a given week, such as the coming one the weekly run missed.
     """
-    w, undo = await week.plan(fresh=fresh, chat_id=ctx.deps.chat_id)
+    w, undo = await week.plan(fresh=fresh, chat_id=ctx.deps.chat_id, week_of=week_of)
     view = _week_view(w)
     return {"done": f"Planned the week of {w.week_of:%-d %b}", "undo": undo, **view} if undo else view
 

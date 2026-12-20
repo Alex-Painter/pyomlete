@@ -5,7 +5,8 @@ sleeps until the household's chosen day and hour in UK time, plans, and
 sleeps until the next week. Changing the time in Settings wakes it to work out
 the next run again. A week is planned once: a run that finds a plan for it,
 made, skipped or waiting, does nothing. After a restart, or a run that failed,
-a run up to a few hours late still happens. The plan only proposes: it waits
+a run up to a few hours late still happens. A run that fails is kept as the
+week it missed, which Home shows with a way to plan it (`missed`). The plan only proposes: it waits
 on Home as a card until they tap (docs/PRD_CHEF.md).
 
 `python -m chef.run` plans the coming week now, whatever the time.
@@ -85,10 +86,29 @@ async def weekly(now: datetime, force: bool = False) -> WeekPlanDocument | None:
         return None
     except Exception:
         analytics.capture("weekly run", outcome="failed", **run_props)
+        # Seen on Home until the week is planned, by a later run or by hand.
+        await UserSettingsDocument.find_one(UserSettingsDocument.id == s.id).update(
+            {"$set": {"weekly_run_missed": week_of}}
+        )
         raise
+    if s.weekly_run_missed:
+        await UserSettingsDocument.find_one(UserSettingsDocument.id == s.id).update(
+            {"$set": {"weekly_run_missed": None}}
+        )
     logger.info("Planned the week of %s", week_of)
     analytics.capture("weekly run", outcome="planned", **run_props)
     return plan
+
+
+async def missed() -> date | None:
+    """The week a weekly run failed to plan, while it still has no plan and isn't over."""
+    s = await settings.get_or_create()
+    week_of = s.weekly_run_missed
+    if week_of is None or week_of + timedelta(days=7) <= date.today():
+        return None
+    if await WeekPlanDocument.find_one(WeekPlanDocument.week_of == week_of):
+        return None
+    return week_of
 
 
 _changed: asyncio.Event | None = None

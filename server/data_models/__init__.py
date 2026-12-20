@@ -168,6 +168,9 @@ class UserSettingsDocument(Document):
     weekly_plan: bool = True
     weekly_plan_weekday: int = 6
     weekly_plan_hour: int = 8
+    # The week the weekly run last failed to plan, until a run plans it, so
+    # Home can say so and offer to plan it (GET /weeks/missed).
+    weekly_run_missed: Optional[date] = None
 
     class Settings:
         name = "user_settings"

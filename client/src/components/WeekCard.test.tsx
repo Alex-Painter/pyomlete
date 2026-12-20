@@ -36,7 +36,11 @@ const plan: WeekPlan = {
 } as WeekPlan
 
 let current: WeekPlan | null = plan
-vi.mock('@/lib/queries', () => ({ useWeekPlan: () => ({ data: current }) }))
+let missed: { week_of: string } | null = null
+vi.mock('@/lib/queries', () => ({
+  useWeekPlan: () => ({ data: current }),
+  useMissedWeek: () => ({ data: missed }),
+}))
 
 const fetchMock = vi.fn<typeof fetch>()
 const isChecked = (el: HTMLElement) => (el as HTMLInputElement).checked
@@ -139,5 +143,28 @@ describe('WeekCard', () => {
     )
     for (const box of screen.getAllByRole('checkbox'))
       expect(isChecked(box)).toBe(true)
+  })
+
+  it('a week the weekly run missed says so and plans that week', async () => {
+    current = null
+    missed = { week_of: '2026-12-26' }
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ...plan, id: 'W3' }), { status: 200 }),
+    )
+    renderCard()
+    expect(
+      screen.getByText(/Chef couldn't plan your week from .* on its own\./),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Plan it now' }))
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url]) =>
+        String(url).endsWith('/api/weeks/plan'),
+      )
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+        week_of: '2026-12-26',
+      })
+    })
+    missed = null
+    current = plan
   })
 })

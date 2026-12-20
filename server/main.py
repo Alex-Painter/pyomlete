@@ -491,10 +491,17 @@ async def week_ideas():
     return out
 
 
+@router.get("/weeks/missed")
+async def missed_week():
+    """The week the weekly run failed to plan, while it has no plan: `{"week_of": ...}`, or null."""
+    week_of = await run.missed()
+    return {"week_of": week_of.isoformat()} if week_of else None
+
+
 @router.post("/weeks/plan")
 async def plan_week(body: WeekPlanRequest):
     """Ask Chef for this week's dinners. Waits for the plan; one already waiting is returned unless `fresh`."""
-    w, _ = await week.plan(fresh=body.fresh)
+    w, _ = await week.plan(fresh=body.fresh, week_of=body.week_of)
     return await _week_out(w)
 
 

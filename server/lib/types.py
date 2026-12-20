@@ -332,6 +332,9 @@ class PreferenceUpdate(BaseModel):
 class WeekPlanRequest(BaseModel):
     # Plan again even though a plan is waiting.
     fresh: bool = False
+    # The week to plan, such as one the weekly run missed; left out, this one
+    # or the one waiting.
+    week_of: Optional[date] = None
 
 
 class MakeWeekRequest(BaseModel):

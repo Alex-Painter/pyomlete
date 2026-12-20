@@ -51,7 +51,8 @@ export function useCategories() {
 
 type WeekFields = 'ingredient_names' | 'cuisine' | 'last_planned_on' | 'tags'
 // A server from before week plans leaves these out.
-type RecipeRow = Omit<RecipeSummary, WeekFields> & Partial<Pick<RecipeSummary, WeekFields>>
+type RecipeRow = Omit<RecipeSummary, WeekFields> &
+  Partial<Pick<RecipeSummary, WeekFields>>
 
 export function useRecipes() {
   return useQuery({
@@ -69,7 +70,10 @@ export function useRecipes() {
   })
 }
 
-const DEFAULT_PLAN_SETTINGS: PlanSettings = { week_start_weekday: 5, variety_days: 3 }
+const DEFAULT_PLAN_SETTINGS: PlanSettings = {
+  week_start_weekday: 5,
+  variety_days: 3,
+}
 
 /** Which weekday a week starts on. Falls back to Saturday when unreachable. */
 export function usePlanSettings() {
@@ -142,14 +146,26 @@ export function useWeekIdeas() {
       const before = queryClient.getQueryData<WeekIdea[]>(['week-ideas']) ?? []
       const ideas = await apiJson<WeekIdea[]>('/api/weeks/ideas')
       const still = new Set(ideas.map((i) => i.id))
-      for (const landed of before.filter((i) => i.status === 'saving' && !still.has(i.id))) {
-        void queryClient.invalidateQueries({ queryKey: ['list', landed.list_id] })
+      for (const landed of before.filter(
+        (i) => i.status === 'saving' && !still.has(i.id),
+      )) {
+        void queryClient.invalidateQueries({
+          queryKey: ['list', landed.list_id],
+        })
         void queryClient.invalidateQueries({ queryKey: ['lists'] })
       }
       return ideas
     },
     refetchInterval: (query) =>
       query.state.data?.some((i) => i.status === 'saving') ? 3000 : false,
+  })
+}
+
+/** The week Chef's weekly run failed to plan, while it has no plan; null otherwise. */
+export function useMissedWeek() {
+  return useQuery({
+    queryKey: ['week-missed'],
+    queryFn: () => apiJson<{ week_of: ISODate } | null>('/api/weeks/missed'),
   })
 }
 
