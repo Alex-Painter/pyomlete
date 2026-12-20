@@ -15,6 +15,9 @@ import Observation
     private var skipped: WeekPlanID?
     private(set) var isPlanning = false
     private(set) var isMaking = false
+    /// The evenings left out, for the plan they were chosen on: a new plan
+    /// starts with every dinner ticked again.
+    private var leftOut: (plan: WeekPlanID, days: Set<PlanDate>)?
 
     @ObservationIgnored private let deps: ChefDependencies
     /// Refreshes the made list until its new ideas have landed on it.
@@ -27,6 +30,20 @@ import Observation
     /// The card to show, if any.
     var shown: WeekPlan? {
         plan.flatMap { $0.id == skipped ? nil : $0 }
+    }
+
+    /// The evenings of the shown plan left out of Make the list.
+    var off: Set<PlanDate> {
+        guard let plan = shown, let leftOut, leftOut.plan == plan.id else { return [] }
+        return leftOut.days
+    }
+
+    /// One tap on a dinner leaves it out, and its evening stays open; a second puts it back.
+    func toggle(_ day: PlanDate) {
+        guard let plan = shown else { return }
+        var days = off
+        if days.remove(day) == nil { days.insert(day) }
+        leftOut = (plan.id, days)
     }
 
     /// A failed load keeps the card already shown.
@@ -51,29 +68,36 @@ import Observation
         }
     }
 
-    /// Makes the week's list at once, with Undo and `open` on the banner. The
+    /// Makes the week's list from the ticked dinners at once, with Undo and `open` on the banner. The
     /// made list joins Home's Lists, and its evenings fill as the new ideas save.
     func make(open: @escaping (ListID) -> Void) {
         guard let plan = shown, !isMaking else { return }
+        let off = off
+        // Sent only when some are left out, so all of them is the request it always was.
+        let days = off.isEmpty ? nil : plan.meals.map(\.day).filter { !off.contains($0) }
+        guard days?.isEmpty != true else { return }
+        let chosen = plan.meals.filter { !off.contains($0.day) }
         isMaking = true
         Task {
             defer { isMaking = false }
             let made: MadeWeek
             do {
-                made = try await deps.api.makeWeek(plan.id)
+                made = try await deps.api.makeWeek(plan.id, days: days)
             } catch {
                 deps.undo.offer("Couldn't make the list. Try again.")
                 await load()
                 return
             }
             if self.plan?.id == plan.id { self.plan = nil }
+            // Only a new idea that went on the list is still on its way.
+            let ideasComing = chosen.contains(where: \.isNew)
             deps.undo.offer(
-                "Made \(made.name). New ideas join it as they're ready.",
+                ideasComing ? "Made \(made.name). New ideas join it as they're ready." : "Made \(made.name).",
                 undo: { [weak self] in self?.takeBack(made) },
                 action: .init(label: "Open") { open(made.list) },
                 lasting: .seconds(8))
             await deps.library.refresh()
-            follow(made.list, evenings: plan.meals.filter(\.isNew).map(\.day))
+            follow(made.list, evenings: chosen.filter(\.isNew).map(\.day))
         }
     }
 

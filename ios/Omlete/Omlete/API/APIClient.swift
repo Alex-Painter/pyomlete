@@ -289,8 +289,10 @@ nonisolated struct APIClient: Sendable {
 
     /// Their recipes go on their evenings at once; the new ideas are saved in
     /// the background and land on theirs. A plan already made or skipped is `.rejected(409)`.
-    func makeWeek(_ id: WeekPlanID) async throws(APIError) -> MadeWeek {
-        try await decode(Wire.madeWeek, from: call("POST", "weeks/\(id.rawValue)/make"))
+    /// `days` names the evenings to make, when some are left out; nil makes them all.
+    func makeWeek(_ id: WeekPlanID, days: [PlanDate]? = nil) async throws(APIError) -> MadeWeek {
+        let body = try days.map { days throws(APIError) in try Wire.encode(["days": days.map(\.iso)]) }
+        return try await decode(Wire.madeWeek, from: call("POST", "weeks/\(id.rawValue)/make", body: body))
     }
 
     /// "Not this week": hides the plan. Not a taste signal.

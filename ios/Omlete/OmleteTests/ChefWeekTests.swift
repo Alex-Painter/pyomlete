@@ -262,4 +262,54 @@ import Testing
         #expect(calls(getWeek) == 1)
         #expect(week.shown == nil)
     }
+
+    // MARK: Choosing some of the week
+
+    private func makeBodies() -> [[String: Any]] {
+        zip(phone.transport.calls, phone.transport.bodies).filter { $0.0 == make }.map(\.1)
+    }
+
+    @Test func everyDinnerStartsTickedAndAllOfThemSendNoDays() async {
+        await week.load()
+        #expect(week.off.isEmpty)
+        week.make { _ in }
+        await eventually { calls(make) == 1 }
+        #expect(makeBodies().first?["days"] == nil)
+    }
+
+    @Test func aDinnerLeftOutIsNotSentAndNoIdeaComingIsSaid() async {
+        await week.load()
+        week.toggle(PlanDate(year: 2026, month: 10, day: 26))
+        week.toggle(PlanDate(year: 2026, month: 10, day: 29))
+        week.make { _ in }
+        await eventually { phone.undo.banner != nil }
+        #expect(makeBodies().first?["days"] as? [String] == ["2026-10-24", "2026-10-25", "2026-10-27"])
+        #expect(phone.undo.banner?.message == "Made Week of 24 Oct.")
+    }
+
+    @Test func aSecondTapPutsItBack() async {
+        await week.load()
+        let monday = PlanDate(year: 2026, month: 10, day: 26)
+        week.toggle(monday)
+        #expect(week.off == [monday])
+        week.toggle(monday)
+        #expect(week.off.isEmpty)
+    }
+
+    @Test func withNothingTickedThereIsNoListToMake() async {
+        await week.load()
+        for meal in week.shown!.meals { week.toggle(meal.day) }
+        week.make { _ in }
+        #expect(!week.isMaking)
+        #expect(calls(make) == 0)
+    }
+
+    @Test func aNewPlanStartsWithEveryDinnerTickedAgain() async {
+        await week.load()
+        week.toggle(PlanDate(year: 2026, month: 10, day: 24))
+        server.waiting = Self.planJSON.replacingOccurrences(of: #""id":"plan""#, with: #""id":"plan2""#)
+        await week.load()
+        #expect(week.shown?.id == "plan2")
+        #expect(week.off.isEmpty)
+    }
 }
