@@ -17,11 +17,13 @@ from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.builtin_tools import WebSearchTool
 
+from chef import balance
 from chef.actions import Change
 from data_models import (
     ListDocument,
     PlannedMeal,
     PreferenceDocument,
+    Protein,
     RecipeDocument,
     SuggestionDocument,
     WeekPlanDocument,
@@ -72,6 +74,7 @@ class DraftMeal(BaseModel):
     reason: str = Field(description="Why this one, in under 12 words, specific and true")
     description: str | None = Field(None, description="For a new idea, one appetising sentence")
     source_url: str | None = Field(None, description="For a new idea, the page with its recipe")
+    protein: Protein | None = Field(None, description="For a new idea, its main protein")
 
 
 class WeekDraft(BaseModel):
@@ -121,6 +124,7 @@ def _library_row(r: RecipeDocument, deps: WeekDeps) -> dict:
         "rating": r.rating,
         "total_minutes": r.total_minutes,
         "had_lately": str(r.id) in deps.lately,
+        "nutrition": balance.describe(r.nutrition) or None,
     }
 
 
@@ -154,6 +158,17 @@ async def _keeps_the_rules(ctx: RunContext[WeekDeps], draft: WeekDraft) -> WeekD
                 raise ModelRetry(f"{m.title} has something they never eat. Choose another.")
             if m.title.lower() in titles:
                 raise ModelRetry(f"{m.title} is already one of their recipes, so it isn't new.")
+            if m.protein is None:
+                raise ModelRetry(f"Give {m.title}'s main protein.")
+    week = balance.of(
+        [deps.library[m.recipe_id].nutrition for m in known],
+        extra=[m.protein for m in draft.meals if not m.recipe_id],
+    )
+    if week.red_or_processed > balance.RED_OR_PROCESSED_AT_MOST:
+        raise ModelRetry(
+            f"That is red or processed meat on {week.red_or_processed} evenings. "
+            f"Keep it to {balance.RED_OR_PROCESSED_AT_MOST} at most."
+        )
     return draft
 
 
@@ -174,7 +189,7 @@ async def _deps() -> WeekDeps:
     )
 
 
-def _prompt(deps: WeekDeps, week_of: date, known: str) -> str:
+def _prompt(deps: WeekDeps, week_of: date, known: str, lately: str = "") -> str:
     candidates = sorted(
         (
             r for rid, r in deps.library.items()
@@ -191,12 +206,22 @@ def _prompt(deps: WeekDeps, week_of: date, known: str) -> str:
         "have, each with a real recipe page you found on the web.",
         "Make the week varied: different proteins and cuisines, and quicker dinners "
         "early in the week.",
+        f"Balance it too. {balance.GUIDANCE} Red or processed meat on more than "
+        f"{balance.RED_OR_PROCESSED_AT_MOST} evenings is refused. Leave out fish only if they "
+        "don't eat it. Where a dinner is there for balance, its reason can say so "
+        "(\"oily fish, after a week without\").",
         f"What you know about them: {known or 'Nothing yet.'}",
     ]
+    if lately:
+        lines.append(lately)
     if candidates:
         lines.append(
-            "Their recipes not had lately (id: title, rating): "
-            + "; ".join(f"{r.id}: {r.title}, {r.rating or 'unrated'}" for r in candidates)
+            "Their recipes not had lately (id: title, rating, protein and veg portions when known): "
+            + "; ".join(
+                f"{r.id}: {r.title}, {r.rating or 'unrated'}"
+                + (f", {balance.describe(r.nutrition)}" if r.nutrition else "")
+                for r in candidates
+            )
             + ". search_library finds others."
         )
     return "\n".join(lines)
@@ -221,7 +246,10 @@ async def plan(
     deps = await _deps()
     try:
         result = await agent.run(
-            _prompt(deps, week_of, memory.prompt_text(await memory.active())), deps=deps
+            _prompt(
+                deps, week_of, memory.prompt_text(await memory.active()), await balance.lately_text()
+            ),
+            deps=deps,
         )
     except UnexpectedModelBehavior as exc:
         raise Unreachable("Chef couldn't plan a week that keeps your rules. Try again.") from exc

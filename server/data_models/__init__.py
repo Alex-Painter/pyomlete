@@ -49,12 +49,32 @@ class RecipeTags(BaseModel):
     traits: RecipeTraits = Field(default_factory=RecipeTraits)
 
 
+Protein = Literal["red_meat", "processed_meat", "poultry", "fish", "oily_fish", "plant", "egg_dairy"]
+
+
+class NutritionProfile(BaseModel):
+    """A rough read of a dinner's balance, for Chef to balance a week (chef/balance.py).
+
+    Food groups, not calories: protein, vegetables and wholegrain can be read
+    from the ingredients reliably, and they are what NHS guidance on a week
+    turns on. `kcal_per_serving` is a guess, shown nowhere.
+    """
+
+    protein: Protein
+    # Portions of vegetables or fruit per serving, where one is about 80 g.
+    veg_portions: float = Field(ge=0, le=6)
+    wholegrain: bool = False
+    kcal_per_serving: Optional[int] = Field(None, ge=0, le=3000)
+
+
 class RecipeDocument(Document, Recipe, RecipeMetadata):
     ingredients: list[IngredientRecipe]
     rating: Optional[int] = None
     # Set by Haiku after the recipe is saved, so saving never waits. A recipe
     # without tags ranks without the tag signals.
     tags: Optional[RecipeTags] = None
+    # Set by the same Haiku call as `tags`.
+    nutrition: Optional[NutritionProfile] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     class Settings:

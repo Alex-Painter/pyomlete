@@ -25,6 +25,7 @@ from data_models import (
     IngredientDocument,
     ListDocument,
     MealLogDocument,
+    NutritionProfile,
     PreferenceDocument,
     RecipeDocument,
     SuggestionDocument,
@@ -65,12 +66,15 @@ def saves():
         yield start
 
 
-async def a_recipe(title: str, rating: int | None = 5, ingredient: str = "rice") -> RecipeDocument:
+async def a_recipe(
+    title: str, rating: int | None = 5, ingredient: str = "rice", protein: str | None = None
+) -> RecipeDocument:
     r = RecipeDocument(
         title=title,
         instructions=["Cook."],
         ingredients=[IngredientRecipe(name=ingredient, unit="g", amount=100, category="Pantry & Dry Goods")],
         rating=rating,
+        nutrition=NutritionProfile(protein=protein, veg_portions=2) if protein else None,
     )
     await r.insert()
     return r
@@ -83,6 +87,7 @@ def idea(day: int, title: str, **kw) -> dict:
         "reason": f"Because {title}",
         "description": f"A lovely {title}.",
         "source_url": f"https://example.com/{day}",
+        "protein": "fish",
         **kw,
     }
 
@@ -175,6 +180,40 @@ async def test_a_never_is_sent_back_for_their_recipes_and_new_ideas(api):
         "Stroganoff has something they never eat. Choose another.",
         "Mushroom laksa has something they never eat. Choose another.",
     ]
+
+
+async def test_a_new_idea_without_its_protein_is_sent_back(api):
+    recipes = await library()
+    no_protein = [*a_week(recipes)[:4], idea(5, "Bibimbap", protein=None)]
+    model, seen = planner(no_protein, a_week(recipes))
+    with model:
+        await api.post("/api/weeks/plan", json={})
+    assert seen["retries"] == ["Give Bibimbap's main protein."]
+
+
+async def test_red_meat_on_three_evenings_is_sent_back(api):
+    beef = [await a_recipe(t, protein="red_meat") for t in ["Chilli", "Ragu", "Burgers"]]
+    meaty = [*a_week(beef)[:3], idea(1, "Laksa"), idea(5, "Bibimbap")]
+    model, seen = planner(meaty, [*a_week(beef)[:3][:2], known(4, await a_recipe("Dal", protein="plant")),
+                                  idea(1, "Laksa"), idea(5, "Bibimbap")])
+    with model:
+        await api.post("/api/weeks/plan", json={})
+    assert seen["retries"] == [
+        "That is red or processed meat on 3 evenings. Keep it to 2 at most."
+    ]
+
+
+async def test_the_prompt_carries_balance_and_each_recipes_profile(api):
+    recipes = [await a_recipe("Mackerel bowl", protein="oily_fish"), *await library(2)]
+    lst = await lists.create(date.today() - timedelta(days=3))
+    await lists.place_recipe(lst.id, await a_recipe("Steak", protein="red_meat"), date.today() - timedelta(days=1))
+    model, seen = planner(a_week(recipes))
+    with model:
+        await api.post("/api/weeks/plan", json={})
+    assert "Mackerel bowl, 5, oily fish, 2 veg" in seen["prompt"]
+    assert "at least 2 fish dinners" in seen["prompt"]
+    assert "In the last week they had 1 dinner: 0 fish, 1 red or processed meat" in seen["prompt"]
+    assert "no fish" in seen["prompt"]
 
 
 async def test_with_few_recipes_the_rest_are_new(api):

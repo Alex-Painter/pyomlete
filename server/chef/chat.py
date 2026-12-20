@@ -20,7 +20,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.builtin_tools import WebSearchTool
 from pydantic_ai.messages import BinaryContent, ModelRequest, UserPromptPart
 
-from chef import run, week
+from chef import balance, run, week
 from chef.actions import Change
 from data_models import (
     CategoryConfig,
@@ -115,6 +115,9 @@ agent = Agent(
         "update_recipe call so the two agree: a new ingredient gets prepared and "
         "added at the right step, a removed one leaves every step, and amounts "
         "written in the steps match the new amounts.\n"
+        "For \"are we eating enough fish?\" or how balanced a week is, use "
+        "week_balance: it reads each recipe's rough food groups against NHS "
+        "guidance. Talk about food groups, never calories.\n"
         "Reply in a sentence or two of plain text, like a person would. Don't list "
         "ids, and don't repeat what's on screen unless they ask."
     ),
@@ -208,6 +211,7 @@ def _recipe_view(r: RecipeDocument) -> dict:
             {"index": n, **i.model_dump(exclude_none=True)} for n, i in enumerate(r.ingredients)
         ],
         "instructions": r.instructions,
+        "nutrition": r.nutrition.model_dump() if r.nutrition else None,
     }
 
 
@@ -680,6 +684,24 @@ async def log_meal(ctx: RunContext[ChatDeps], recipe_id: str, stars: int | None 
 
 
 # --- The week ---
+
+
+@agent.tool
+@_reported
+async def week_balance(ctx: RunContext[ChatDeps], list_id: str | None = None) -> dict:
+    """How balanced their dinners are against NHS guidance (fish, oily fish, red and processed meat, vegetables).
+
+    With `list_id`, the meals on that list; without, what they had in the last
+    seven days, from their week lists and what they cooked.
+    """
+    if list_id:
+        lst = await lists.get(_oid(list_id))
+        return {"list": lst.name, **(await balance.of_list(lst)).as_dict()}
+    recent = await balance.recent_recipes()
+    return {
+        "last_seven_days": [r.title for r in recent],
+        **balance.of(r.nutrition for r in recent).as_dict(),
+    }
 
 
 def _week_view(w: WeekPlanDocument) -> dict:

@@ -8,6 +8,7 @@ same agent can later take tools, a chat and a weekly schedule
 from beanie import PydanticObjectId
 from pydantic_ai import Agent, NativeOutput
 
+from chef import balance
 from chef import memory as chef_memory
 from data_models import ListDocument, RecipeDocument, SuggestionDocument
 from lib import analytics
@@ -47,6 +48,9 @@ async def taste_profile() -> str:
         ids = {PydanticObjectId(m.recipe_id) for m in meals}
         cooked = await RecipeDocument.find({"_id": {"$in": list(ids)}}).to_list()
         lines.append("They cooked lately: " + "; ".join(r.title for r in cooked) + ".")
+
+    if lately := await balance.lately_text():
+        lines.append(lately + " Where it fits, an idea can fill the gap and its reason say so.")
 
     dismissed = (
         await SuggestionDocument.find(SuggestionDocument.status == "dismissed")
