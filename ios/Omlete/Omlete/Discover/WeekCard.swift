@@ -94,9 +94,11 @@ struct WeekCard: View {
     }
 }
 
-/// Discover's offer to plan a week, shown while none is waiting.
+/// Discover's offer to plan a week, shown while none is waiting. When the
+/// weekly run failed to plan a week, it says so and plans that week, on Home too.
 struct PlanMyWeek: View {
     @Environment(Chef.self) private var chef
+    var scope = "discover"
 
     var body: some View {
         HStack(spacing: 12) {
@@ -107,8 +109,10 @@ struct PlanMyWeek: View {
             Text(
                 chef.week.isPlanning
                     ? "Chef is planning your week. This takes a minute."
-                    : "Let Chef plan five dinners for this week: three you love and two new ones."
+                    : chef.week.missed.map { "Chef couldn't plan your week from \($0.longDate) on its own." }
+                        ?? "Let Chef plan five dinners for this week: three you love and two new ones."
             )
+            .accessibilityIdentifier("\(scope).week.planNote")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,13 +121,13 @@ struct PlanMyWeek: View {
             } label: {
                 HStack(spacing: 6) {
                     if chef.week.isPlanning { ProgressView() }
-                    Text("Plan my week")
+                    Text(chef.week.missed == nil ? "Plan my week" : "Plan it now")
                 }
                 .fixedSize()
             }
             .buttonStyle(.bordered)
             .disabled(chef.week.isPlanning)
-            .accessibilityIdentifier("discover.week.planButton")
+            .accessibilityIdentifier("\(scope).week.planButton")
         }
         .padding(16)
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [5])))

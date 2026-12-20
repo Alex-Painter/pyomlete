@@ -51,6 +51,10 @@ struct HomeScreen: View {
                     Section {
                         WeekCard(plan: week, scope: "home")
                     }
+                } else if chef.week.missed != nil {
+                    Section {
+                        PlanMyWeek(scope: "home")
+                    }
                 }
                 if !picks.isEmpty {
                     picksSection(picks)

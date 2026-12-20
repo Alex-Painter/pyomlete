@@ -293,8 +293,19 @@ nonisolated struct APIClient: Sendable {
 
     /// Asks a model for this week's dinners, so it can take minutes. A plan
     /// already waiting is answered as it is.
-    func planWeek() async throws(APIError) -> WeekPlan {
-        try await decode(Wire.week, from: call("POST", "weeks/plan", body: try Wire.encode([String: Bool]()), patience: .slow))
+    /// `weekOf` plans that week, as Plan it now does for a week the weekly run missed.
+    func planWeek(weekOf: PlanDate? = nil) async throws(APIError) -> WeekPlan {
+        let body: Data = if let weekOf {
+            try Wire.encode(["week_of": weekOf.iso])
+        } else {
+            try Wire.encode([String: Bool]())
+        }
+        return try await decode(Wire.week, from: call("POST", "weeks/plan", body: body, patience: .slow))
+    }
+
+    /// The week Chef's weekly run failed to plan, while it has no plan; nil otherwise.
+    func missedWeek() async throws(APIError) -> PlanDate? {
+        try await decode(Wire.missedWeek, from: call("GET", "weeks/missed"))
     }
 
     /// Their recipes go on their evenings at once; the new ideas are saved in

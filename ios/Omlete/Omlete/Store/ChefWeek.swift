@@ -14,6 +14,8 @@ import Observation
     /// A plan hidden by "Not this week" until the server has been told.
     private var skipped: WeekPlanID?
     private(set) var isPlanning = false
+    /// The week Chef's weekly run failed to plan, while it has no plan.
+    private(set) var missed: PlanDate?
     private(set) var isMaking = false
     /// The evenings left out, for the plan they were chosen on: a new plan
     /// starts with every dinner ticked again.
@@ -55,17 +57,21 @@ import Observation
 
     /// A failed load keeps the card already shown.
     func load() async {
-        guard let waiting = try? await deps.api.waitingWeek() else { return }
-        plan = waiting
+        if let waiting = try? await deps.api.waitingWeek() { plan = waiting }
+        // A failed read keeps what is shown; null means no week was missed.
+        do { missed = try await deps.api.missedWeek() } catch {}
     }
 
-    /// Discover's Plan my week. Ignored while one is running.
+    /// Discover's Plan my week, or Plan it now for the week the weekly run
+    /// missed, which plans that week. Ignored while one is running.
     func planMyWeek() {
         guard !isPlanning else { return }
         isPlanning = true
+        let weekOf = missed
         Task {
             do {
-                plan = try await deps.api.planWeek()
+                plan = try await deps.api.planWeek(weekOf: weekOf)
+                missed = nil
             } catch {
                 deps.undo.offer("Chef couldn't plan a week right now. Try again in a bit.")
                 // A request that timed out here may still have finished on the server.

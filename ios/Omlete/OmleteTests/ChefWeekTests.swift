@@ -12,6 +12,8 @@ import Testing
         var evenings: [Int: String] = [24: "curry", 25: "dal", 27: "stew"]
         /// `GET /api/weeks/ideas`; nil leaves it unanswered.
         var ideas: String?
+        /// `GET /api/weeks/missed`; nil leaves it unanswered.
+        var missed: String?
         var detail: String {
             let recipes = Set(evenings.values).sorted().map { "\"\($0)\"" }.joined(separator: ",")
             let days = (24...30).map { day in
@@ -62,6 +64,7 @@ import Testing
                 return .status(200, #"{"list_id":"week","name":"Week of 24 Oct","undo":"act1"}"#)
             case "GET /api/lists/week": return .status(200, server.detail)
             case "GET /api/weeks/ideas": return server.ideas.map { .status(200, $0) }
+            case "GET /api/weeks/missed": return server.missed.map { .status(200, $0) }
             case "GET /api/lists/": return .status(200, Phone.listsJSON)
             case "GET /api/recipes/", "GET /api/units", "GET /api/settings/categories": return .status(200, "[]")
             default: return nil
@@ -208,6 +211,36 @@ import Testing
 
         await eventually { !phone.ticker.isWaiting }
         #expect(calls(getMadeList) == 1)
+    }
+
+    @Test func aWeekTheWeeklyRunMissedIsPlannedForThatWeekByPlanItNow() async {
+        server.waiting = nil
+        server.missed = #"{"week_of":"2026-12-26"}"#
+        await week.load()
+        #expect(week.shown == nil)
+        #expect(week.missed == PlanDate(iso: "2026-12-26"))
+
+        week.planMyWeek()
+
+        await eventually { week.shown != nil }
+        let request = phone.transport.requests.last { $0.url?.path() == "/api/weeks/plan" }
+        let body = request?.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+        #expect(body?["week_of"] == "2026-12-26")
+        #expect(week.missed == nil)
+    }
+
+    @Test func aMissedWeekGoesOnceTheServerSaysNoneAndAFailedReadKeepsIt() async {
+        server.waiting = nil
+        server.missed = #"{"week_of":"2026-12-26"}"#
+        await week.load()
+
+        server.missed = nil
+        await week.load()
+        #expect(week.missed == PlanDate(iso: "2026-12-26"))
+
+        server.missed = "null"
+        await week.load()
+        #expect(week.missed == nil)
     }
 
     private static let savingIdea = #"{"id":"s1","title":"Miso salmon","day":"2026-10-26","list_id":"week","status":"saving"}"#

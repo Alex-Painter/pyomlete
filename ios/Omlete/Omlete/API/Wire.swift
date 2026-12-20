@@ -198,6 +198,10 @@ nonisolated enum Wire {
     }
 
     /// `null` when no plan is waiting.
+    static func missedWeek(_ data: Data) throws -> PlanDate? {
+        try planDate(JSONDecoder().decode(MissedWeekDTO?.self, from: data)?.week_of)
+    }
+
     static func weekIdeas(_ data: Data) throws -> [WeekIdea] {
         try JSONDecoder().decode([WeekIdeaDTO].self, from: data).map { dto in
             WeekIdea(
@@ -465,6 +469,10 @@ nonisolated private struct DetailDTO: Decodable {
     let week_start: String?
     let days: [DayDTO]?
     let cooked: [String]?
+}
+
+nonisolated private struct MissedWeekDTO: Decodable {
+    let week_of: String
 }
 
 nonisolated private struct WeekIdeaDTO: Decodable {
