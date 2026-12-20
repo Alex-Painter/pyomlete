@@ -3,6 +3,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+# The longest dinner a person can type on a day instead of picking a recipe.
+MEAL_TEXT_MAX = 120
+
 
 class RecipePrompt(BaseModel):
     prompt: str
@@ -182,6 +185,9 @@ class DayUpdateRequest(BaseModel):
     status: Literal["open", "out"] = "open"
     # Left out, the day keeps whatever it had, so older clients don't clear it.
     quick: Optional[bool] = None
+    # A dinner typed in that isn't a recipe. Left out, the day keeps its typed
+    # meal unless recipe_id puts a recipe there; empty or null clears it.
+    meal_text: Optional[str] = Field(default=None, max_length=MEAL_TEXT_MAX)
 
 
 class PlanSettingsRequest(BaseModel):

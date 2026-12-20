@@ -173,7 +173,12 @@ def _list_view(lst: ListDocument) -> dict:
         "cooked_recipe_ids": lst.cooked,
         "week_start": lst.week_start.isoformat() if lst.week_start else None,
         "days": [
-            {"date": d.date.isoformat(), "recipe_id": d.recipe_id, "eating_out": d.status == "out"}
+            {
+                "date": d.date.isoformat(),
+                "recipe_id": d.recipe_id,
+                "meal_text": d.meal_text,
+                "eating_out": d.status == "out",
+            }
             for d in lst.days
         ],
         "items": [
@@ -528,18 +533,29 @@ async def plan_day(
     day: date,
     recipe_id: str | None = None,
     eating_out: bool = False,
+    meal_text: str | None = None,
 ) -> dict:
     """Set one day of a week plan: the dinner to cook (its ingredients go on the list),
-    or eating_out for no cooking that night. With neither, the day is cleared and its
-    recipe stays on the list as an any-day meal."""
+    a dinner typed as text that isn't a recipe (meal_text, e.g. "Leftovers"; nothing
+    goes on the list), or eating_out for no cooking that night. With none, the day is
+    cleared and its recipe stays on the list as an any-day meal."""
     change = Change()
     await change.touching(ListDocument, list_id)
-    await lists.set_day(_oid(list_id), day, recipe_id, "out" if eating_out else "open")
-    if eating_out:
-        summary = f"Marked {day:%A} as eating out"
-    elif recipe_id:
+    await lists.set_day(
+        _oid(list_id),
+        day,
+        recipe_id,
+        "out" if eating_out else "open",
+        meal_text=None if recipe_id else meal_text,
+    )
+    text = lists.clean_meal_text(meal_text)
+    if recipe_id:
         recipe = await recipes.get(_oid(recipe_id))
         summary = f"Planned {recipe.title} for {day:%A}"
+    elif text:
+        summary = f"Put {text} on {day:%A}"
+    elif eating_out:
+        summary = f"Marked {day:%A} as eating out"
     else:
         summary = f"Cleared {day:%A}"
     return await _done(ctx, change, summary)

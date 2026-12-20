@@ -14,7 +14,7 @@ import type { NewOp, QueuedOp } from '@/lib/offline'
 import { guessCategory } from '@/lib/guessCategory'
 import type { ParsedItem } from '@/lib/parseItems'
 import type { DayStatus, ISODate, ListDetail, ListItem, ListSummary, PlanDay } from '@/lib/types'
-import { dayLong, moveMeal as planMove } from '@/lib/week'
+import { MEAL_TEXT_MAX, dayLong, moveMeal as planMove } from '@/lib/week'
 import { useUndo } from '@/components/UndoToast'
 
 const UNDO_WINDOW_MS = 5000
@@ -173,11 +173,14 @@ export function useListActions(listId: string) {
       recipeId,
       status,
       quick,
+      mealText,
     }: {
       date: ISODate
       recipeId: string | null
       status?: DayStatus
       quick?: boolean
+      /** A meal typed in, not a recipe. Left out, the day keeps it unless a recipe goes on. */
+      mealText?: string | null
     }) => {
       const undone = recipeId ? undoRemoval(recipeId) : null
       // The meal was taken off its days, and planning it now says where it
@@ -187,7 +190,7 @@ export function useListActions(listId: string) {
           apply({ kind: 'setDay', listId, date: d.date, recipeId: null, status: d.status })
         }
       }
-      return apply({ kind: 'setDay', listId, date, recipeId, status: status ?? 'open', quick })
+      return apply({ kind: 'setDay', listId, date, recipeId, status: status ?? 'open', quick, mealText })
     },
     [apply, listId, undoRemoval],
   )
@@ -212,13 +215,29 @@ export function useListActions(listId: string) {
    */
   const clearDay = useCallback(
     (day: PlanDay, title: string) => {
-      setDay({ date: day.date, recipeId: null, status: day.status })
+      setDay({ date: day.date, recipeId: null, mealText: null, status: day.status })
       showUndo({
         message: `Took ${title} off ${dayLong(day.date)}`,
-        onUndo: () => setDay({ date: day.date, recipeId: day.recipe_id, status: day.status }),
+        onUndo: () =>
+          setDay({ date: day.date, recipeId: day.recipe_id, mealText: day.meal_text ?? null, status: day.status }),
       })
     },
     [setDay, showUndo],
+  )
+
+  /**
+   * Note down a dinner that isn't a recipe ("Leftovers"). It fills the day
+   * and puts nothing on the list; a recipe on the day comes off it and stays
+   * on the list as an any-day meal. Blank clears the day, with Undo.
+   */
+  const typeMeal = useCallback(
+    (day: PlanDay, text: string) => {
+      const mealText = text.replace(/\s+/g, ' ').trim().slice(0, MEAL_TEXT_MAX)
+      if (mealText === (day.meal_text ?? '')) return
+      if (!mealText) return clearDay(day, day.meal_text ?? 'the meal')
+      setDay({ date: day.date, recipeId: null, mealText, status: 'open' })
+    },
+    [setDay, clearDay],
   )
 
   /**
@@ -231,13 +250,15 @@ export function useListActions(listId: string) {
       if (changes.length === 0) return
       const before = changes.map((c) => days.find((d) => d.date === c.date)!)
       for (const c of changes) setDay(c)
-      const [, back] = changes
+      const [moved, back] = changes
       showUndo({
-        message: back.recipeId
-          ? `Swapped ${dayLong(from)} and ${dayLong(to)}`
-          : `Moved ${titleOf(changes[0].recipeId!)} to ${dayLong(to)}`,
+        message:
+          back.recipeId || back.mealText
+            ? `Swapped ${dayLong(from)} and ${dayLong(to)}`
+            : `Moved ${moved.recipeId ? titleOf(moved.recipeId) : moved.mealText} to ${dayLong(to)}`,
         onUndo: () => {
-          for (const d of before) setDay({ date: d.date, recipeId: d.recipe_id, status: d.status })
+          for (const d of before)
+            setDay({ date: d.date, recipeId: d.recipe_id, mealText: d.meal_text ?? null, status: d.status })
         },
       })
     },
@@ -330,6 +351,7 @@ export function useListActions(listId: string) {
     markOut,
     markQuick,
     clearDay,
+    typeMeal,
     moveMeal,
     setCooked,
     reorder,

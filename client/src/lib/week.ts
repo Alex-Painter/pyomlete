@@ -107,15 +107,20 @@ export function longDate(date: ISODate): string {
 }
 
 /**
- * What an evening shows. A meal wins over Out: putting a meal on an out day
- * plans it, as the server does.
+ * What an evening shows: a recipe, a meal typed in that isn't a recipe,
+ * nothing yet, or Out. A meal wins over Out: putting one on an out day plans
+ * it, as the server does.
  */
-export type DayKind = 'planned' | 'open' | 'out'
+export type DayKind = 'planned' | 'typed' | 'open' | 'out'
 
 export function dayKind(day: PlanDay): DayKind {
   if (day.recipe_id != null) return 'planned'
+  if (day.meal_text) return 'typed'
   return day.status === 'out' ? 'out' : 'open'
 }
+
+/** The longest meal a person can type on a day; the server refuses longer. */
+export const MEAL_TEXT_MAX = 120
 
 export const isOpenEmpty = (day: PlanDay) => dayKind(day) === 'open'
 
@@ -148,22 +153,33 @@ export function nextOpenDay(
 export const monthLong = (date: ISODate) => MONTH_LONG[toUTC(date).getUTCMonth()]
 
 /** One day's new meal, as `setDay` takes it. */
-export type DayChange = { date: ISODate; recipeId: string | null; status: PlanDay['status'] }
+export type DayChange = {
+  date: ISODate
+  recipeId: string | null
+  /** Left out, the day keeps its typed meal (a recipe replaces it). */
+  mealText?: string | null
+  status: PlanDay['status']
+}
+
+const hasMeal = (d: PlanDay) => d.recipe_id != null || !!d.meal_text
 
 /**
  * Dragging the meal on `from` onto `to`: an open day takes it and `from`
- * empties, a planned day swaps meals with `from`. A meal on an Out day turns
- * it back to open, as the server does. Each day keeps its own Quick night,
- * since that belongs to the evening. Empty when nothing would move.
+ * empties, a planned day swaps meals with `from`. A typed meal moves like a
+ * recipe. A meal on an Out day turns it back to open, as the server does.
+ * Each day keeps its own Quick night, since that belongs to the evening.
+ * Empty when nothing would move.
  */
 export function moveMeal(days: PlanDay[], from: ISODate, to: ISODate): DayChange[] {
   const source = days.find((d) => d.date === from)
   const target = days.find((d) => d.date === to)
-  if (!source?.recipe_id || !target || from === to || source.recipe_id === target.recipe_id) return []
+  if (!source || !hasMeal(source) || !target || from === to) return []
+  if (source.recipe_id === target.recipe_id && (source.meal_text ?? null) === (target.meal_text ?? null)) return []
+  const mealOf = (d: PlanDay) => ({ recipeId: d.recipe_id, mealText: d.meal_text ?? null })
   return [
-    { date: to, recipeId: source.recipe_id, status: 'open' },
-    target.recipe_id
-      ? { date: from, recipeId: target.recipe_id, status: 'open' }
-      : { date: from, recipeId: null, status: source.status },
+    { date: to, ...mealOf(source), status: 'open' },
+    hasMeal(target)
+      ? { date: from, ...mealOf(target), status: 'open' }
+      : { date: from, recipeId: null, mealText: null, status: source.status },
   ]
 }

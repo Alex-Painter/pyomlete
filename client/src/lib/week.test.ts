@@ -148,8 +148,8 @@ describe('moveMeal', () => {
   it('moves a meal onto an open day and empties the day it left', () => {
     const days = week(start, [{}, { recipe_id: 'pasta' }])
     expect(moveMeal(days, mon, wed)).toEqual([
-      { date: wed, recipeId: 'pasta', status: 'open' },
-      { date: mon, recipeId: null, status: 'open' },
+      { date: wed, recipeId: 'pasta', mealText: null, status: 'open' },
+      { date: mon, recipeId: null, mealText: null, status: 'open' },
     ])
   })
 
@@ -164,8 +164,8 @@ describe('moveMeal', () => {
       { recipe_id: 'gnocchi' },
     ])
     expect(moveMeal(days, mon, sat)).toEqual([
-      { date: sat, recipeId: 'pasta', status: 'open' },
-      { date: mon, recipeId: 'gnocchi', status: 'open' },
+      { date: sat, recipeId: 'pasta', mealText: null, status: 'open' },
+      { date: mon, recipeId: 'gnocchi', mealText: null, status: 'open' },
     ])
   })
 
@@ -174,8 +174,21 @@ describe('moveMeal', () => {
     expect(moveMeal(days, mon, sun)[0]).toEqual({
       date: sun,
       recipeId: 'pasta',
+      mealText: null,
       status: 'open',
     })
+  })
+
+  it('moves and swaps a typed meal like a recipe', () => {
+    const days = week(start, [{}, { meal_text: 'Leftovers' }, {}, { recipe_id: 'pasta' }])
+    expect(moveMeal(days, mon, sun)).toEqual([
+      { date: sun, recipeId: null, mealText: 'Leftovers', status: 'open' },
+      { date: mon, recipeId: null, mealText: null, status: 'open' },
+    ])
+    expect(moveMeal(days, mon, wed)).toEqual([
+      { date: wed, recipeId: null, mealText: 'Leftovers', status: 'open' },
+      { date: mon, recipeId: 'pasta', mealText: null, status: 'open' },
+    ])
   })
 
   it('does nothing for an empty day, the same day, or the same meal', () => {

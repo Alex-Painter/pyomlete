@@ -5,6 +5,7 @@ in services.recipes.
 """
 
 from datetime import date, datetime, timedelta, timezone
+from enum import Enum
 from typing import Literal
 
 from beanie import PydanticObjectId
@@ -13,7 +14,7 @@ from bson import ObjectId
 
 from data_models import ItemSource, ListDocument, ListItem, PlanDay, RecipeDocument
 from lib import analytics
-from lib.types import ItemUpdateRequest
+from lib.types import MEAL_TEXT_MAX, ItemUpdateRequest
 from services import recipes
 from services.errors import Conflict, Invalid, NotFound, OutOfRange
 
@@ -220,6 +221,20 @@ async def set_cooked(list_id: PydanticObjectId, recipe_id: str, cooked: bool) ->
     return lst
 
 
+class _Keep(Enum):
+    KEEP = "keep"
+
+
+# Passed as `meal_text`, the day keeps the typed meal it has.
+KEEP = _Keep.KEEP
+
+
+def clean_meal_text(text: str | None) -> str | None:
+    """A typed meal as stored: trimmed, and None when nothing is left."""
+    text = " ".join((text or "").split())[:MEAL_TEXT_MAX]
+    return text or None
+
+
 async def set_day(
     list_id: PydanticObjectId,
     day: date,
@@ -227,12 +242,15 @@ async def set_day(
     status: Literal["open", "out"] = "open",
     origin: Literal["user", "chef"] = "user",
     quick: bool | None = None,
+    meal_text: str | None | _Keep = KEEP,
 ) -> ListDocument:
     """Set or clear one day of a week list.
 
     Holds the week's invariant: a day's recipe is always on the list, so its
     ingredients are on it too. Clearing a day leaves the recipe on the list as
-    an any-day meal.
+    an any-day meal. A day holds a recipe or a typed meal (`meal_text`), never
+    both: a recipe replaces the typed meal, and typing one takes the recipe
+    off the day, leaving it on the list as an any-day meal.
     """
     lst = await get(list_id)
     if lst.week_start is None:
@@ -247,9 +265,16 @@ async def set_day(
             raise NotFound("Recipe not found")
         recipe = await recipes.get(PydanticObjectId(recipe_id))
 
+    text = plan_day.meal_text if meal_text is KEEP else clean_meal_text(meal_text)
+    if recipe_id is not None and text is not None and meal_text is not KEEP:
+        raise Invalid("A day holds a recipe or a typed meal, not both")
+    if recipe_id is not None:
+        text = None
+
     plan_day.recipe_id = recipe_id
+    plan_day.meal_text = text
     # A meal wins over Out: Out only applies to an empty day.
-    plan_day.status = "open" if recipe_id is not None else status
+    plan_day.status = "open" if recipe_id is not None or text is not None else status
     plan_day.origin = origin
     if quick is not None:
         plan_day.quick = quick
@@ -268,7 +293,10 @@ async def place_recipe(list_id: PydanticObjectId, recipe: RecipeDocument, day: d
     lst = await ListDocument.get(list_id)
     if not lst:
         return
-    free = next((d for d in lst.days if d.date == day and d.recipe_id is None), None)
+    free = next(
+        (d for d in lst.days if d.date == day and d.recipe_id is None and d.meal_text is None),
+        None,
+    )
     if free is not None:
         await set_day(lst.id, free.date, str(recipe.id), origin="chef")
     elif str(recipe.id) not in lst.recipes:

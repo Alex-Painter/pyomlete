@@ -574,7 +574,12 @@ async def set_recipe_cooked(list_id: PydanticObjectId, recipe_id: str, body: Coo
 
 @router.put("/lists/{list_id}/days/{day}")
 async def update_day(list_id: PydanticObjectId, day: date, body: DayUpdateRequest):
-    return _list_out(await lists.set_day(list_id, day, body.recipe_id, body.status, quick=body.quick))
+    meal_text = body.meal_text if "meal_text" in body.model_fields_set else lists.KEEP
+    return _list_out(
+        await lists.set_day(
+            list_id, day, body.recipe_id, body.status, quick=body.quick, meal_text=meal_text
+        )
+    )
 
 
 # --- List Items ---

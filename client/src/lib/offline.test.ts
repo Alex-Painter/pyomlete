@@ -153,6 +153,26 @@ describe('applyOps setDay', () => {
     ])
     expect(dayOf(next, '2026-10-19')).toMatchObject({ recipe_id: 'r2', status: 'open' })
   })
+
+  it('a typed meal fills the day, adds nothing, and a recipe replaces it', () => {
+    const typed = applyOps(weekList, [
+      { opId: '1', listId: 'L', kind: 'setDay', date: '2026-10-20', recipeId: null, status: 'open', mealText: 'Leftovers' },
+    ])
+    expect(dayOf(typed, '2026-10-20')).toMatchObject({ recipe_id: null, meal_text: 'Leftovers' })
+    expect(typed.recipes).toEqual(weekList.recipes)
+    expect(typed.items).toEqual(weekList.items)
+
+    // Quick night says nothing about the typed meal, so it stays.
+    const quick = applyOps(typed, [
+      { opId: '2', listId: 'L', kind: 'setDay', date: '2026-10-20', recipeId: null, status: 'open', quick: true },
+    ])
+    expect(dayOf(quick, '2026-10-20')).toMatchObject({ meal_text: 'Leftovers', quick: true })
+
+    const replaced = applyOps(typed, [
+      { opId: '3', listId: 'L', kind: 'setDay', date: '2026-10-20', recipeId: 'r3', status: 'open' },
+    ])
+    expect(dayOf(replaced, '2026-10-20')).toMatchObject({ recipe_id: 'r3', meal_text: null })
+  })
 })
 
 describe('setDay in the queue', () => {

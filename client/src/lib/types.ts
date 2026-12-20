@@ -31,6 +31,11 @@ export type PlanDay = {
   origin: 'user' | 'calendar' | 'chef'
   /** A quick night: dinners over 30 minutes sink. Kept when a meal goes on the day. */
   quick?: boolean
+  /**
+   * A dinner typed in that isn't a recipe ("Leftovers"). It fills the evening
+   * like a recipe and puts nothing on the list; a day never has both.
+   */
+  meal_text?: string | null
 }
 
 export type ListDetail = {

@@ -104,7 +104,8 @@ async def test_post_with_week_start_makes_seven_open_days(api):
     assert detail["week_start"] == WEEK
     assert [d["date"] for d in detail["days"]] == [f"2026-10-{n}" for n in range(17, 24)]
     assert all(
-        d == {"date": d["date"], "recipe_id": None, "status": "open", "origin": "user", "quick": False}
+        d == {"date": d["date"], "recipe_id": None, "status": "open", "origin": "user", "quick": False,
+            "meal_text": None}
         for d in detail["days"]
     )
 
@@ -130,6 +131,7 @@ async def test_set_clear_and_reset_a_day(api):
     body = (await put_day(api, list_id, TUESDAY, None)).json()
     assert day_of(body, TUESDAY) == {
         "date": TUESDAY, "recipe_id": None, "status": "open", "origin": "user", "quick": False,
+        "meal_text": None,
     }
     # Cleared, but still on the list as an any-day meal.
     assert body["recipes"] == [curry]
@@ -338,3 +340,87 @@ async def test_list_routes_return_the_week(api):
     assert removed["items"] == []
     assert removed["week_start"] == WEEK
     assert day_of(removed, TUESDAY)["recipe_id"] is None
+
+
+# --- Typed meals: a dinner that isn't a recipe ---
+
+
+async def test_typed_meal_fills_the_day_and_adds_nothing(api):
+    list_id = await make_week(api)
+    res = await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "  Leftovers  "})
+    assert res.status_code == 200
+    body = res.json()
+    assert day_of(body, TUESDAY)["meal_text"] == "Leftovers"
+    assert day_of(body, TUESDAY)["recipe_id"] is None
+    assert body["recipes"] == [] and body["items"] == []
+
+
+async def test_recipe_replaces_typed_meal_and_typing_replaces_recipe(api):
+    list_id = await make_week(api)
+    pasta = await make_recipe("Pasta", "penne")
+    await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "Leftovers"})
+
+    body = (await put_day(api, list_id, TUESDAY, pasta)).json()
+    assert day_of(body, TUESDAY)["recipe_id"] == pasta
+    assert day_of(body, TUESDAY)["meal_text"] is None
+
+    res = await api.put(
+        f"/lists/{list_id}/days/{TUESDAY}", json={"recipe_id": None, "meal_text": "Chippy"}
+    )
+    body = res.json()
+    assert day_of(body, TUESDAY)["meal_text"] == "Chippy"
+    assert day_of(body, TUESDAY)["recipe_id"] is None
+    # The recipe stays on the list as an any-day meal, as when a day is cleared.
+    assert pasta in body["recipes"]
+
+
+async def test_older_clients_keep_the_typed_meal(api):
+    """A PUT with no meal_text (Quick night from an app that predates typed meals) keeps it."""
+    list_id = await make_week(api)
+    await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "Leftovers"})
+    res = await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"recipe_id": None, "quick": True})
+    day = day_of(res.json(), TUESDAY)
+    assert day["meal_text"] == "Leftovers" and day["quick"] is True
+
+
+async def test_typed_meal_wins_over_out_and_blank_clears_it(api):
+    list_id = await make_week(api)
+    await put_day(api, list_id, TUESDAY, status="out")
+    body = (await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "Takeaway"})).json()
+    assert day_of(body, TUESDAY)["status"] == "open"
+
+    body = (await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "   "})).json()
+    assert day_of(body, TUESDAY)["meal_text"] is None
+
+
+async def test_recipe_and_typed_meal_together_is_refused(api):
+    list_id = await make_week(api)
+    pasta = await make_recipe("Pasta", "penne")
+    res = await api.put(
+        f"/lists/{list_id}/days/{TUESDAY}", json={"recipe_id": pasta, "meal_text": "Leftovers"}
+    )
+    assert res.status_code == 400
+
+
+async def test_too_long_typed_meal_is_refused(api):
+    list_id = await make_week(api)
+    res = await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "x" * 121})
+    assert res.status_code == 422
+
+
+async def test_chef_never_plans_over_a_typed_meal(api):
+    from datetime import date
+
+    from beanie import PydanticObjectId
+
+    from services import lists
+
+    list_id = await make_week(api)
+    await api.put(f"/lists/{list_id}/days/{TUESDAY}", json={"meal_text": "Leftovers"})
+    pasta = await make_recipe("Pasta", "penne")
+    recipe = await RecipeDocument.get(PydanticObjectId(pasta))
+    await lists.place_recipe(PydanticObjectId(list_id), recipe, date.fromisoformat(TUESDAY))
+    body = (await api.get(f"/lists/{list_id}")).json()
+    assert day_of(body, TUESDAY)["meal_text"] == "Leftovers"
+    assert day_of(body, TUESDAY)["recipe_id"] is None
+    assert pasta in body["recipes"]

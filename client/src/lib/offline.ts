@@ -33,6 +33,8 @@ export type QueuedOp = { opId: string; listId: string; notBefore?: number } & (
       status: DayStatus
       /** Left out, the day keeps its quick night. */
       quick?: boolean
+      /** A meal typed in, not a recipe. Left out, the day keeps it unless a recipe goes on. */
+      mealText?: string | null
     }
   | { kind: 'setCooked'; recipeId: string; cooked: boolean }
   /** The order of one aisle's items, as dragged. */
@@ -160,6 +162,7 @@ export function enqueue(op: NewOp): string {
       target.recipeId = queued.recipeId
       target.status = queued.status
       if (queued.quick !== undefined) target.quick = queued.quick
+      if (queued.mealText !== undefined || queued.recipeId != null) target.mealText = queued.mealText
       writeQueue(queue)
       return target.opId
     }
@@ -258,7 +261,16 @@ async function send(op: QueuedOp, keepalive: boolean): Promise<Response> {
     case 'setDay':
       return apiFetch(`${base}/days/${op.date}`, {
         method: 'PUT',
-        ...json({ recipe_id: op.recipeId, status: op.status, quick: op.quick }, keepalive),
+        ...json(
+          {
+            recipe_id: op.recipeId,
+            status: op.status,
+            quick: op.quick,
+            // Only when set: a day PUT without meal_text keeps the typed meal.
+            ...(op.mealText !== undefined && { meal_text: op.mealText }),
+          },
+          keepalive,
+        ),
       })
     case 'setCooked':
       return apiFetch(`${base}/recipes/${op.recipeId}/cooked`, {
@@ -393,17 +405,20 @@ export function applyOps(list: ListDetail, ops: QueuedOp[]): ListDetail {
         // Mirrors the server: a meal set on a day joins the list (its
         // ingredients arrive with the server's answer), and clearing a day
         // leaves the meal on the list for any day.
-        days = days.map((d) =>
-          d.date === op.date
-            ? {
-                ...d,
-                recipe_id: op.recipeId,
-                status: op.status,
-                origin: 'user' as const,
-                quick: op.quick ?? d.quick,
-              }
-            : d,
-        )
+        // A day holds a recipe or a typed meal: a recipe replaces the typed
+        // meal, and a meal of either kind wins over Out.
+        days = days.map((d) => {
+          if (d.date !== op.date) return d
+          const mealText = op.recipeId != null ? null : op.mealText !== undefined ? op.mealText : (d.meal_text ?? null)
+          return {
+            ...d,
+            recipe_id: op.recipeId,
+            meal_text: mealText,
+            status: op.recipeId != null || mealText ? 'open' : op.status,
+            origin: 'user' as const,
+            quick: op.quick ?? d.quick,
+          }
+        })
         if (op.recipeId && !recipes.includes(op.recipeId)) recipes = [...recipes, op.recipeId]
         break
       case 'setCooked':

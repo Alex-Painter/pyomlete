@@ -58,7 +58,7 @@ import { useOnline } from '@/hooks/useOnline'
 import { useCategories, useEvenings, useList, usePlanSettings, useRecipes, useUnits } from '@/lib/queries'
 import { isBusyEvening } from '@/lib/calendarDays'
 import type { Evening } from '@/lib/calendarDays'
-import { dayLong, defaultDay, nextOpenDay, todayISO } from '@/lib/week'
+import { dayKind, dayLong, defaultDay, nextOpenDay, todayISO } from '@/lib/week'
 import type { ISODate, ListDetail, ListItem, PlanDay, RecipeSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useMediaQuery } from '@/lib/useMediaQuery'
@@ -458,7 +458,7 @@ function WeekPlan({
   const evening = evenings.get(day.date)
   // A part-busy evening ranks like a quick night, without setting the day's own Quick night.
   const calendarQuick = evening?.kind === 'quick'
-  const busy = isBusyEvening(evening) && !planAnyway && day.recipe_id == null
+  const busy = isBusyEvening(evening) && !planAnyway && dayKind(day) === 'open'
   const forDay = useMemo(
     () => ({
       day: calendarQuick && !day.quick ? { ...day, quick: true } : day,
@@ -497,9 +497,10 @@ function WeekPlan({
               cooked={day.recipe_id != null && list.cooked.includes(day.recipe_id)}
               onCooked={(cooked) => day.recipe_id && actions.setCooked(day.recipe_id, cooked)}
               onSwap={swap}
-              onRemove={() => actions.clearDay(day, recipe?.title ?? 'the meal')}
+              onRemove={() => actions.clearDay(day, recipe?.title ?? day.meal_text ?? 'the meal')}
               onOut={(out) => actions.markOut(day, out)}
               onQuick={(quick) => actions.markQuick(day, quick)}
+              onTypeMeal={(text) => actions.typeMeal(day, text)}
               evening={evening}
               planAnyway={planAnyway}
               onPlanAnyway={onPlanAnyway}
@@ -556,7 +557,8 @@ function WeekDragAndDrop({
   actions: ListActions
   children: ReactNode
 }) {
-  const [dragging, setDragging] = useState<RecipeSummary | null>(null)
+  // What follows the finger: a recipe, or a typed meal with no photo.
+  const [dragging, setDragging] = useState<{ title: string; image_url?: string | null } | null>(null)
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
@@ -564,8 +566,16 @@ function WeekDragAndDrop({
   const titleOf = (recipeId: string) => recipesById.get(recipeId)?.title ?? 'the meal'
 
   const onDragStart = ({ active }: DragStartEvent) => {
-    const { recipe, recipeId } = (active.data.current ?? {}) as { recipe?: RecipeSummary; recipeId?: string }
-    setDragging(recipe ?? (recipeId ? recipesById.get(recipeId) : undefined) ?? null)
+    const { recipe, recipeId, mealText } = (active.data.current ?? {}) as {
+      recipe?: RecipeSummary
+      recipeId?: string | null
+      mealText?: string | null
+    }
+    setDragging(
+      recipe ??
+        (recipeId ? recipesById.get(recipeId) : undefined) ??
+        (mealText ? { title: mealText } : null),
+    )
     if ('vibrate' in navigator) navigator.vibrate(10)
   }
 

@@ -1,6 +1,6 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core'
 import { useCallback } from 'react'
-import { CalendarX, Moon } from 'lucide-react'
+import { CalendarX, Moon, NotebookPen } from 'lucide-react'
 import { RecipeThumb } from '@/components/RecipeThumb'
 import { dayKind, dayLong, dayOfMonth, dayShort, longDate } from '@/lib/week'
 import type { DayKind } from '@/lib/week'
@@ -38,6 +38,7 @@ function describe(
   const when = `${day.date === today ? 'Today, ' : ''}${dayLong(day.date)} ${longDate(day.date)}`
   const what: Record<DayKind, string> = {
     planned: recipe?.title ?? 'meal planned',
+    typed: day.meal_text ?? 'meal planned',
     open: 'nothing planned',
     out: 'out',
   }
@@ -84,6 +85,7 @@ export function WeekStrip({
  * so a tap still selects the day and the page still scrolls.
  */
 function useDayDrag(day: PlanDay, variant: Variant) {
+  const hasMeal = day.recipe_id != null || !!day.meal_text
   // Both variants are mounted, one hidden by CSS, so each needs its own ids.
   const drop = useDroppable({
     id: `${variant}:day:${day.date}`,
@@ -91,8 +93,8 @@ function useDayDrag(day: PlanDay, variant: Variant) {
   })
   const drag = useDraggable({
     id: `${variant}:meal:${day.date}`,
-    data: { date: day.date, recipeId: day.recipe_id },
-    disabled: day.recipe_id == null,
+    data: { date: day.date, recipeId: day.recipe_id, mealText: day.meal_text },
+    disabled: !hasMeal,
   })
   const { setNodeRef: setDrop } = drop
   const { setNodeRef: setDrag } = drag
@@ -105,7 +107,7 @@ function useDayDrag(day: PlanDay, variant: Variant) {
   )
   return {
     ref,
-    listeners: day.recipe_id == null ? {} : drag.listeners,
+    listeners: hasMeal ? drag.listeners : {},
     isOver: drop.isOver && !drag.isDragging,
     isDragging: drag.isDragging,
   }
@@ -160,6 +162,7 @@ function StripDay({
 function DayIndicator({ kind }: { kind: Shown }) {
   switch (kind) {
     case 'planned':
+    case 'typed':
       return <span aria-hidden className="size-2 rounded-full bg-[#b7860b]" />
     case 'open':
       return <span aria-hidden className="size-2 rounded-full border border-ink-muted" />
@@ -196,7 +199,7 @@ function DayColumn({
         isSelected && 'border-primary hover:border-primary',
         isOver && 'border-primary bg-[#fdf6e3]',
         isDragging && 'opacity-40',
-        day.recipe_id != null && 'cursor-grab',
+        (kind === 'planned' || kind === 'typed') && 'cursor-grab',
       )}
     >
       <span className="flex items-baseline justify-between gap-1 px-2 pb-1 pt-2">
@@ -218,6 +221,17 @@ function DayColumn({
             <span className="line-clamp-3 text-xs font-medium leading-snug">
               {recipe?.title ?? 'Meal'}
             </span>
+          </span>
+        </>
+      )}
+      {kind === 'typed' && (
+        // Laid out like a recipe, with a plain tile where its photo would be.
+        <>
+          <span className="flex aspect-[4/3] w-full items-center justify-center bg-cream">
+            <NotebookPen aria-hidden className="size-5 text-ink-muted" />
+          </span>
+          <span className="px-2 py-1.5">
+            <span className="line-clamp-3 break-words text-xs font-medium leading-snug">{day.meal_text}</span>
           </span>
         </>
       )}

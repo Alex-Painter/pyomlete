@@ -92,6 +92,10 @@ class PlanDay(BaseModel):
     # meal goes on the day, since it's about the evening, not the meal.
     quick: bool = False
     origin: Literal["user", "calendar", "chef"] = "user"
+    # A dinner typed in that isn't a recipe ("Leftovers", "Pizza at Sam's").
+    # It fills the evening the way a recipe does, so a day has a recipe or a
+    # typed meal, never both, and it puts nothing on the shopping list.
+    meal_text: Optional[str] = None
 
 
 class ListDocument(Document):
