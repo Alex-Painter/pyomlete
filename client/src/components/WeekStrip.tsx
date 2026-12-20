@@ -212,8 +212,12 @@ function DayColumn({
             title={recipe?.title ?? ''}
             className="aspect-[4/3] w-full"
           />
-          <span className="line-clamp-3 px-2 py-1.5 text-xs font-medium leading-snug">
-            {recipe?.title ?? 'Meal'}
+          {/* Padding sits outside the clamp: a clamped box clips at its padding
+              edge, so padding inside it shows the top of a fourth line. */}
+          <span className="px-2 py-1.5">
+            <span className="line-clamp-3 text-xs font-medium leading-snug">
+              {recipe?.title ?? 'Meal'}
+            </span>
           </span>
         </>
       )}

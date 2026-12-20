@@ -525,7 +525,9 @@ function WeekPlan({
           aria-label="Shopping list"
           className={cn(
             view === 'list' ? 'block' : 'hidden',
-            'lg:sticky lg:top-36 lg:block lg:max-h-[calc(100vh-10rem)] lg:overflow-y-auto lg:pr-1',
+            // Pinned at the week strip's height, so Items lines up with the days.
+            // The padding keeps the quick add's focus ring inside the scroll box.
+            'lg:sticky lg:top-[7.3rem] lg:-mx-1 lg:block lg:max-h-[calc(100vh-8.3rem)] lg:overflow-y-auto lg:px-1',
           )}
         >
           {items}

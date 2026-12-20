@@ -48,7 +48,7 @@ export function BottomSheet({
           )}
         >
           <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line sm:hidden" aria-hidden />
-          <div className={cn('flex items-start gap-3 px-4 pt-3 pb-2', hideTitle && 'sr-only')}>
+          <div className={cn('flex items-start gap-3 px-4 pt-3 pb-1', hideTitle && 'sr-only')}>
             <div className="min-w-0 flex-1">
               <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
               {description ? (
@@ -64,7 +64,8 @@ export function BottomSheet({
               <X className="size-5" />
             </Dialog.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">{children}</div>
+          {/* pt-1 leaves room for a focused input's ring, which the scroll box would clip. */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-4">{children}</div>
           {footer && <div className="border-t border-line px-4 py-3">{footer}</div>}
         </Dialog.Content>
       </Dialog.Portal>
