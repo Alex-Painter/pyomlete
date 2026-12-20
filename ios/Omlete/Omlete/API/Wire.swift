@@ -198,6 +198,14 @@ nonisolated enum Wire {
     }
 
     /// `null` when no plan is waiting.
+    static func weekIdeas(_ data: Data) throws -> [WeekIdea] {
+        try JSONDecoder().decode([WeekIdeaDTO].self, from: data).map { dto in
+            WeekIdea(
+                id: SuggestionID(dto.id), title: dto.title, day: try planDate(dto.day), list: ListID(dto.list_id),
+                status: dto.status == "saving" ? .saving : .failed)
+        }
+    }
+
     static func waitingWeek(_ data: Data) throws -> WeekPlan? {
         try JSONDecoder().decode(WeekPlanDTO?.self, from: data).map(week)
     }
@@ -243,6 +251,11 @@ nonisolated enum Wire {
 
     static func meal(_ recipe: RecipeID, rating: Int?) throws(APIError) -> Data {
         try encode(MealDTO(recipe_id: recipe.rawValue, rating: rating))
+    }
+
+    /// Let go without it saying anything about taste.
+    static func clearance() throws(APIError) -> Data {
+        try encode(["status": "cleared"])
     }
 
     static func dismissal() throws(APIError) -> Data {
@@ -452,6 +465,14 @@ nonisolated private struct DetailDTO: Decodable {
     let week_start: String?
     let days: [DayDTO]?
     let cooked: [String]?
+}
+
+nonisolated private struct WeekIdeaDTO: Decodable {
+    let id: String
+    let title: String
+    let day: String?
+    let list_id: String
+    let status: String
 }
 
 nonisolated private struct DayDTO: Decodable {

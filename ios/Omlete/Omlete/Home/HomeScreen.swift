@@ -42,6 +42,11 @@ struct HomeScreen: View {
                         }
                     }
                 }
+                if !chef.week.ideas().isEmpty {
+                    Section {
+                        WeekIdeasView(scope: "home")
+                    }
+                }
                 if let week = chef.week.shown {
                     Section {
                         WeekCard(plan: week, scope: "home")
@@ -122,15 +127,17 @@ struct HomeScreen: View {
     private func appear() async {
         async let ideas: Void = chef.loadIfNeeded()
         async let week: Void = chef.week.load()
+        async let weekIdeas: Void = chef.week.loadIdeas()
         await library.refresh()
-        _ = await (ideas, week)
+        _ = await (ideas, week, weekIdeas)
     }
 
     private func refresh() async {
         async let ideas: Bool = chef.load()
         async let week: Void = chef.week.load()
+        async let weekIdeas: Void = chef.week.loadIdeas()
         await library.refresh()
-        _ = await (ideas, week)
+        _ = await (ideas, week, weekIdeas)
     }
 
     @ViewBuilder private func cover(for content: HomeContent) -> some View {

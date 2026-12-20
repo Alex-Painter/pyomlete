@@ -59,3 +59,4 @@ Preconditions:
 - On a fresh launch the third pick is in the UI tree but behind the tab bar in the screenshot. `$V swipe home.list up` first when the picture matters.
 - `$V api seed` followed by `$V relaunch` puts the five cards back without a rebuild, and the week plan too.
 - The week card is below Lists, so on a fresh launch `$V swipe home.list up` before tapping its buttons.
+- `home-week-ideas` lists a made week's new ideas that haven't reached their list (`GET /api/weeks/ideas`), above the week card on Home and at the top of that week's list on Plan (`plan.weekIdea.<id>`): a saving one with a spinner (asked after every 3 s), a failed one as "Chef couldn't save <title> for <Weekday>." with Try again (`home.weekIdea.retryButton.<id>`) and Skip (`home.weekIdea.skipButton.<id>`, Undo "Skipped <title>", then cleared). The seeded week's "Verify Week Idea Blocked Link" fails on purpose: Make the list, pull to refresh, and its row appears.

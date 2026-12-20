@@ -276,6 +276,16 @@ nonisolated struct APIClient: Sendable {
         _ = try await call("POST", "suggestions/clear", body: try Wire.clearing(ids, onlyNew: onlyNew))
     }
 
+    /// A made week's new ideas still saving or failed.
+    func weekIdeas() async throws(APIError) -> [WeekIdea] {
+        try await decode(Wire.weekIdeas, from: call("GET", "weeks/ideas"))
+    }
+
+    /// A week idea let go: cleared, so it teaches Chef nothing.
+    func clearSuggestion(_ id: SuggestionID) async throws(APIError) {
+        _ = try await call("PATCH", "suggestions/\(id.rawValue)", body: try Wire.clearance())
+    }
+
     /// The week Chef proposes, while it waits for Make the list; nil when there isn't one.
     func waitingWeek() async throws(APIError) -> WeekPlan? {
         try await decode(Wire.waitingWeek, from: call("GET", "weeks/current"))

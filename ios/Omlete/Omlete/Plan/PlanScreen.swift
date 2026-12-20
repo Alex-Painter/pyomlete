@@ -12,6 +12,7 @@ struct PlanScreen: View {
 
     @Environment(Library.self) private var library
     @Environment(AppNavigation.self) private var navigation
+    @Environment(Chef.self) private var chef
     @Environment(ChefChat.self) private var chefChat
     @Environment(CalendarReader.self) private var calendar
     @Environment(\.scenePhase) private var scenePhase
@@ -56,6 +57,7 @@ struct PlanScreen: View {
             await store.refresh()
         }
         .task { await library.refreshRecipes() }
+        .task { await chef.week.loadIdeas() }
         .task { await calendar.watch() }
         .task(id: CalendarRead(days: store.replica.current?.days.map(\.date) ?? [], isOn: calendar.isOn, changes: calendar.changes)) {
             readCalendar(store.replica.current?.days ?? [])
@@ -207,6 +209,11 @@ struct PlanScreen: View {
 
     @ViewBuilder
     private func week(_ list: ListDetail, day: PlanDay, in store: ListStore, scroller: ScrollViewProxy) -> some View {
+        if !chef.week.ideas(on: list.id).isEmpty {
+            Section {
+                WeekIdeasView(list: list.id, scope: "plan")
+            }
+        }
         let dayMeals = Set(list.days.compactMap(\.plan.meal))
         let anyDay = list.recipes.filter { !dayMeals.contains($0) }.compactMap(library.meal)
         if !anyDay.isEmpty {

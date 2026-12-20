@@ -10,6 +10,8 @@ import Testing
         var waiting: String? = ChefWeekTests.planJSON
         /// The made list's evenings, as `GET /api/lists/week` answers them: day of the month to recipe.
         var evenings: [Int: String] = [24: "curry", 25: "dal", 27: "stew"]
+        /// `GET /api/weeks/ideas`; nil leaves it unanswered.
+        var ideas: String?
         var detail: String {
             let recipes = Set(evenings.values).sorted().map { "\"\($0)\"" }.joined(separator: ",")
             let days = (24...30).map { day in
@@ -59,6 +61,7 @@ import Testing
             case "POST /api/weeks/plan/make":
                 return .status(200, #"{"list_id":"week","name":"Week of 24 Oct","undo":"act1"}"#)
             case "GET /api/lists/week": return .status(200, server.detail)
+            case "GET /api/weeks/ideas": return server.ideas.map { .status(200, $0) }
             case "GET /api/lists/": return .status(200, Phone.listsJSON)
             case "GET /api/recipes/", "GET /api/units", "GET /api/settings/categories": return .status(200, "[]")
             default: return nil
@@ -205,6 +208,63 @@ import Testing
 
         await eventually { !phone.ticker.isWaiting }
         #expect(calls(getMadeList) == 1)
+    }
+
+    private static let savingIdea = #"{"id":"s1","title":"Miso salmon","day":"2026-10-26","list_id":"week","status":"saving"}"#
+    private static let failedIdea = #"{"id":"s2","title":"Bao","day":"2026-10-29","list_id":"week","status":"failed"}"#
+    private static let otherListIdea = #"{"id":"s3","title":"Pho","day":null,"list_id":"other","status":"failed"}"#
+
+    @Test func aMadeWeeksIdeasAreReadAndShownForTheirList() async {
+        server.ideas = "[\(Self.failedIdea),\(Self.otherListIdea)]"
+        await week.loadIdeas()
+
+        #expect(week.ideas().map(\.title) == ["Bao", "Pho"])
+        #expect(week.ideas(on: "week") == [
+            WeekIdea(id: "s2", title: "Bao", day: PlanDate(iso: "2026-10-29"), list: "week", status: .failed)])
+    }
+
+    @Test func whileAnIdeaSavesItIsAskedAfterAndItsListFetchedOnceItLands() async {
+        server.ideas = "[\(Self.savingIdea)]"
+        await week.loadIdeas()
+        await eventually { phone.ticker.isWaiting }
+        let fetched = calls(getMadeList)
+
+        server.ideas = "[]"
+        server.evenings[26] = "miso"
+        phone.ticker.tick()
+
+        await eventually { calls(getMadeList) > fetched }
+        #expect(week.ideas().isEmpty)
+        await eventually { !phone.ticker.isWaiting }
+    }
+
+    @Test func tryAgainSavesTheIdeaOntoItsListAndShowsItSaving() async {
+        server.ideas = "[\(Self.failedIdea)]"
+        await week.loadIdeas()
+
+        week.retry(week.ideas()[0])
+
+        #expect(week.ideas()[0].status == .saving)
+        await eventually { calls(Call(method: "POST", path: "/api/suggestions/s2/save")) == 1 }
+        let body = phone.transport.requests.last { $0.url?.path() == "/api/suggestions/s2/save" }?.httpBody
+        #expect(body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }?["list_id"] == "week")
+    }
+
+    @Test func skipHidesTheIdeaWithUndoAndOnceSettledClearsIt() async {
+        server.ideas = "[\(Self.failedIdea)]"
+        await week.loadIdeas()
+
+        week.skip(week.ideas()[0])
+        #expect(week.ideas().isEmpty)
+        #expect(phone.undo.banner?.message == "Skipped Bao")
+        phone.undo.undoTapped()
+        #expect(week.ideas().count == 1)
+
+        week.skip(week.ideas()[0])
+        phone.undo.commitNow()
+        await eventually { calls(Call(method: "PATCH", path: "/api/suggestions/s2")) == 1 }
+        let body = phone.transport.requests.last { $0.url?.path() == "/api/suggestions/s2" }?.httpBody
+        #expect(body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }?["status"] == "cleared")
     }
 
     @Test func notThisWeekHidesTheCardAndUndoBringsItBackWithNothingSent() async {

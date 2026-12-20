@@ -19,9 +19,16 @@ import Observation
     /// starts with every dinner ticked again.
     private var leftOut: (plan: WeekPlanID, days: Set<PlanDate>)?
 
+    /// A made week's new ideas that haven't reached their list, as the server last said.
+    private var allIdeas: [WeekIdea] = []
+    /// Ideas Skip hid until the banner settles.
+    private var skippedIdeas: Set<SuggestionID> = []
+
     @ObservationIgnored private let deps: ChefDependencies
     /// Refreshes the made list until its new ideas have landed on it.
     @ObservationIgnored private var following: Task<Void, Never>?
+    /// Asks after the ideas again while one is saving.
+    @ObservationIgnored private var watchingIdeas: Task<Void, Never>?
 
     init(deps: ChefDependencies) {
         self.deps = deps
@@ -98,7 +105,71 @@ import Observation
                 lasting: .seconds(8))
             await deps.library.refresh()
             follow(made.list, evenings: chosen.filter(\.isNew).map(\.day))
+            if ideasComing { await loadIdeas() }
         }
+    }
+
+    /// The ideas to show, all of them or one list's: saving with a spinner,
+    /// or failed with Try again and Skip, rather than an evening left quietly empty.
+    func ideas(on list: ListID? = nil) -> [WeekIdea] {
+        allIdeas.filter { (list == nil || $0.list == list) && !skippedIdeas.contains($0.id) }
+    }
+
+    /// Reads the ideas, and keeps reading every `Chef.pollEvery` while one
+    /// saves. An idea that leaves saving has landed or failed: its list is
+    /// fetched again so a landed one shows on its evening. A failed read keeps what is shown.
+    func loadIdeas() async {
+        guard let ideas = try? await deps.api.weekIdeas() else { return }
+        land(ideas)
+        guard ideas.contains(where: { $0.status == .saving }), watchingIdeas == nil else { return }
+        watchingIdeas = Task { [weak self, deps] in
+            let deadline = deps.now() + Chef.giveUpAfter
+            while let self, deps.now() < deadline, (try? await deps.pause(Chef.pollEvery)) != nil, !Task.isCancelled {
+                guard let ideas = try? await deps.api.weekIdeas() else { continue }
+                self.land(ideas)
+                if !ideas.contains(where: { $0.status == .saving }) { break }
+            }
+            self?.watchingIdeas = nil
+        }
+    }
+
+    private func land(_ ideas: [WeekIdea]) {
+        let still = Set(ideas.filter { $0.status == .saving }.map(\.id))
+        let landed = Set(allIdeas.filter { $0.status == .saving && !still.contains($0.id) }.map(\.list))
+        allIdeas = ideas
+        guard !landed.isEmpty else { return }
+        Task { [deps] in
+            for list in landed { deps.library.list(list).sync(refresh: true) }
+            await deps.library.refresh()
+        }
+    }
+
+    /// The same save a Discover card does, onto the idea's list and evening.
+    func retry(_ idea: WeekIdea) {
+        guard let index = allIdeas.firstIndex(where: { $0.id == idea.id }) else { return }
+        allIdeas[index].status = .saving
+        Task {
+            do throws(APIError) {
+                try await deps.api.saveSuggestion(idea.id, onto: idea.list)
+            } catch {
+                deps.undo.offer("Couldn't start saving \(idea.title). Try again.")
+            }
+            await loadIdeas()
+        }
+    }
+
+    /// Hides the idea at once; unless undone, it is cleared, so a failed save
+    /// says nothing about taste.
+    func skip(_ idea: WeekIdea) {
+        skippedIdeas.insert(idea.id)
+        deps.undo.offer("Skipped \(idea.title)", undo: { [weak self] in
+            self?.skippedIdeas.remove(idea.id)
+        }, commit: { [weak self, api = deps.api] in
+            Task {
+                try? await api.clearSuggestion(idea.id)
+                await self?.loadIdeas()
+            }
+        })
     }
 
     /// "Not this week": hides the card at once and, unless undone, tells the

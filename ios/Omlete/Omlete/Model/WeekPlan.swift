@@ -30,3 +30,15 @@ nonisolated struct MadeWeek: Equatable, Sendable {
     let name: String
     let undo: ChefActionID
 }
+
+/// A new idea from a made week that hasn't reached its list (`GET /weeks/ideas`):
+/// still saving, or failed and waiting to be tried again or let go.
+nonisolated struct WeekIdea: Identifiable, Equatable, Sendable {
+    enum Status: Equatable, Sendable { case saving, failed }
+
+    let id: SuggestionID
+    let title: String
+    let day: PlanDate?
+    let list: ListID
+    var status: Status
+}
