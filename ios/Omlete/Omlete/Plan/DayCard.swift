@@ -17,6 +17,8 @@ struct DayCard: View {
     let onCook: (RecipeID) -> Void
     let onSwap: () -> Void
     let onClear: () -> Void
+    /// Note down a dinner that isn't a recipe; blank clears the day.
+    let onTypeMeal: (String) -> Void
     let onOut: (Bool) -> Void
     var evening: CalendarDays.Evening? = nil
     /// Plan anyway was tapped on this busy evening.
@@ -29,7 +31,7 @@ struct DayCard: View {
         if case .quick(let reason) = evening, day.plan != .out {
             return "\(reason) on your calendar, so quick dinners come first"
         }
-        if let reason = busy?.reason, day.plan.meal != nil || planAnyway {
+        if let reason = busy?.reason, day.plan.isPlanned || planAnyway {
             return "\(reason) on your calendar"
         }
         return nil
@@ -126,8 +128,11 @@ struct DayCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nothing planned yet")
                         .fontWeight(.medium)
-                    Text("Pick a meal below.")
-                        .foregroundStyle(.secondary)
+                    MealTextField(
+                        initial: "", label: "Type a meal for \(day.date.dayLong)",
+                        placeholder: "Type a meal, or pick below", identifier: "plan.day.typeMealField",
+                        onSave: onTypeMeal)
+                    .id(day.date)
                 }
                 .font(.subheadline)
                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
@@ -142,6 +147,10 @@ struct DayCard: View {
                     .accessibilityLabel("Out on \(day.date.dayLong)")
                     .accessibilityIdentifier("plan.day.outButton")
             }
+
+        case .typed(let text):
+            TypedMeal(day: day, text: text, onSave: onTypeMeal, onRemove: onClear, actionLabel: { actionLabel($0, systemImage: $1) })
+                .id(day.date)
 
         case .out:
             HStack(spacing: 12) {
@@ -167,5 +176,103 @@ struct DayCard: View {
         Label(title, systemImage: systemImage)
             .font(.subheadline.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 36)
+    }
+}
+
+/// A dinner noted down that isn't a recipe, like "Leftovers" or "At Mum's".
+/// It stands in the day like a meal, with nothing to cook here and nothing on
+/// the list. Edit changes the words in place; a recipe picked below replaces it.
+private struct TypedMeal<ActionLabel: View>: View {
+    let day: PlanDay
+    let text: String
+    let onSave: (String) -> Void
+    let onRemove: () -> Void
+    let actionLabel: (String, String) -> ActionLabel
+    @State private var editing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "note.text")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, height: 56)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if editing {
+                        MealTextField(
+                            initial: text, label: "Edit the meal for \(day.date.dayLong)",
+                            placeholder: "What's for dinner?", identifier: "plan.day.editMealField", focused: true,
+                            onSave: { editing = false; onSave($0) }, onCancel: { editing = false })
+                        .fontWeight(.semibold)
+                    } else {
+                        Text(text)
+                            .fontWeight(.semibold)
+                            .lineLimit(2)
+                            .accessibilityIdentifier("plan.day.typedMeal")
+                    }
+                    Text("Not a recipe, so nothing goes on the list.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 8) {
+                Button { editing = true } label: { actionLabel("Edit", "pencil") }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Edit \(day.date.dayLong)'s meal")
+                    .accessibilityIdentifier("plan.day.editMealButton")
+                Button(action: onRemove) { actionLabel("Remove", "xmark") }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("plan.day.removeMealButton")
+            }
+        }
+    }
+}
+
+/// One line to type a meal into. Return or leaving the field saves, so a
+/// typed meal is never lost to a missed button.
+private struct MealTextField: View {
+    let initial: String
+    let label: String
+    let placeholder: String
+    let identifier: String
+    var focused = false
+    let onSave: (String) -> Void
+    var onCancel: () -> Void = {}
+
+    @State private var value = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $value)
+            .focused($isFocused)
+            .submitLabel(.done)
+            .autocorrectionDisabled(false)
+            .onSubmit(save)
+            .onChange(of: isFocused) { _, now in if !now { save() } }
+            .onChange(of: value) { _, now in
+                if now.count > DayPlan.typedMax { value = String(now.prefix(DayPlan.typedMax)) }
+            }
+            .onAppear {
+                value = initial
+                // Only when the person asked to edit, never on its own.
+                if focused { isFocused = true }
+            }
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(identifier)
+    }
+
+    private func save() {
+        guard value.trimmingCharacters(in: .whitespaces) != initial.trimmingCharacters(in: .whitespaces) else {
+            onCancel()
+            return
+        }
+        let text = value
+        // The empty slot stays until the day updates, so don't save twice.
+        if initial.isEmpty { value = "" }
+        onSave(text)
     }
 }

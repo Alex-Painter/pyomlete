@@ -224,9 +224,10 @@ struct PlanScreen: View {
                 onCook: { navigation.startCooking($0, from: list.id) },
                 onSwap: { withAnimation { scroller.scrollTo(MealLibrary.scrollID, anchor: .top) } },
                 onClear: {
-                    let title = day.plan.meal.flatMap(library.meal)?.title ?? "the meal"
+                    let title = day.plan.meal.flatMap(library.meal)?.title ?? day.plan.typed ?? "the meal"
                     store.clearDay(day.date, title: title)
                 },
+                onTypeMeal: { store.typeMeal(day.date, $0) },
                 onOut: { store.setOut(day.date, $0) },
                 evening: evenings[day.date],
                 planAnyway: planAnyway.contains(day.date),
@@ -255,7 +256,7 @@ struct PlanScreen: View {
         if case .quick = evenings[day.date] { ranked.quick = true }
         return LibraryDay(
             day: ranked, items: list.items, varietyDays: library.planSettings.varietyDays,
-            busy: isBusy(day.date) && day.plan.meal == nil)
+            busy: isBusy(day.date) && !day.plan.isPlanned)
     }
 
     /// The calendar says you're out, and you haven't chosen to plan anyway.

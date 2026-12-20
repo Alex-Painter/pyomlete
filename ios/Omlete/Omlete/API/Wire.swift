@@ -37,7 +37,11 @@ nonisolated enum Wire {
 
     /// A meal wins over Out, as the server keeps it, so the two never arrive together.
     private static func day(_ dto: DayDTO) throws -> PlanDay {
-        let plan: DayPlan = if let recipe = dto.recipe_id { .meal(RecipeID(recipe)) } else if dto.status == "out" { .out } else { .open }
+        let plan: DayPlan = if let recipe = dto.recipe_id {
+            .meal(RecipeID(recipe))
+        } else if let text = dto.meal_text, !text.isEmpty {
+            .typed(text)
+        } else if dto.status == "out" { .out } else { .open }
         return PlanDay(date: try planDate(dto.date), plan: plan, quick: dto.quick ?? false)
     }
 
@@ -52,11 +56,16 @@ nonisolated enum Wire {
         try text.map(planDate)
     }
 
-    static func dayUpdate(_ plan: DayPlan, quick: Bool? = nil) throws(APIError) -> Data {
-        switch plan {
+    /// `clearsTypedMeal`: an open or Out day sends `meal_text: null`, so the
+    /// words come off. A Quick night tap leaves it out, so it can't wipe words
+    /// typed on another device; a recipe clears them on the server anyway.
+    static func dayUpdate(_ plan: DayPlan, quick: Bool? = nil, clearsTypedMeal: Bool = true) throws(APIError) -> Data {
+        let cleared: MealText = clearsTypedMeal ? .clear : .keep
+        return switch plan {
         case .meal(let recipe): try encode(DayUpdateDTO(recipe_id: recipe.rawValue, status: "open", quick: quick))
-        case .open: try encode(DayUpdateDTO(recipe_id: nil, status: "open", quick: quick))
-        case .out: try encode(DayUpdateDTO(recipe_id: nil, status: "out", quick: quick))
+        case .typed(let text): try encode(DayUpdateDTO(recipe_id: nil, status: "open", quick: quick, meal_text: .set(text)))
+        case .open: try encode(DayUpdateDTO(recipe_id: nil, status: "open", quick: quick, meal_text: cleared))
+        case .out: try encode(DayUpdateDTO(recipe_id: nil, status: "out", quick: quick, meal_text: cleared))
         }
     }
 
@@ -450,6 +459,13 @@ nonisolated private struct DayDTO: Decodable {
     let recipe_id: String?
     let status: String?
     let quick: Bool?
+    let meal_text: String?
+}
+
+/// What a day PUT says about the typed meal: left out keeps it.
+nonisolated private enum MealText {
+    case keep, clear
+    case set(String)
 }
 
 /// `recipe_id` goes as null to clear a day, so it is written out even when nil.
@@ -458,16 +474,22 @@ nonisolated private struct DayUpdateDTO: Encodable {
     let recipe_id: String?
     let status: String
     var quick: Bool? = nil
+    var meal_text: MealText = .keep
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(recipe_id, forKey: .recipe_id)
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(quick, forKey: .quick)
+        switch meal_text {
+        case .keep: break
+        case .clear: try container.encodeNil(forKey: .meal_text)
+        case .set(let text): try container.encode(text, forKey: .meal_text)
+        }
     }
 
     private enum CodingKeys: CodingKey {
-        case recipe_id, status, quick
+        case recipe_id, status, quick, meal_text
     }
 }
 

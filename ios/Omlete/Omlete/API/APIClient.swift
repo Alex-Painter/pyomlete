@@ -99,7 +99,7 @@ nonisolated struct APIClient: Sendable {
         case .setDay(let date, let plan):
             _ = try await call("PUT", "\(base)/days/\(date.iso)", body: try Wire.dayUpdate(plan))
         case .setQuick(let date, let plan, let quick):
-            _ = try await call("PUT", "\(base)/days/\(date.iso)", body: try Wire.dayUpdate(plan, quick: quick))
+            _ = try await call("PUT", "\(base)/days/\(date.iso)", body: try Wire.dayUpdate(plan, quick: quick, clearsTypedMeal: false))
         case .setCooked(let recipe, let cooked):
             _ = try await call("PUT", "\(base)/recipes/\(recipe.rawValue)/cooked", body: try Wire.encode(["cooked": cooked]))
         }

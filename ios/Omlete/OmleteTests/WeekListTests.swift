@@ -182,6 +182,31 @@ struct WeekReplicaTests {
         #expect(list.isWeek)
     }
 
+    @Test func aTypedMealArrivesAsWordsOnTheDay() async throws {
+        transport.reply = { _ in .status(200, """
+            {"id":"list","name":"Week","recipes":[],"items":[],"week_start":"2026-10-17",
+             "days":[{"date":"2026-10-17","recipe_id":null,"meal_text":"Leftovers","status":"open"},
+                     {"date":"2026-10-18","recipe_id":null,"meal_text":"","status":"out"}]}
+            """) }
+
+        #expect(try await api.list("list").days.map(\.plan) == [.typed("Leftovers"), .out])
+    }
+
+    @Test func aTypedMealIsSentAsWordsAndClearingSendsNullButAQuickTapLeavesThemAlone() async throws {
+        try await api.send(.setDay(date("2026-10-20"), .typed("Pizza at Sam's")), to: "list")
+        try await api.send(.setDay(date("2026-10-20"), .open), to: "list")
+        try await api.send(.setQuick(date("2026-10-20"), .open, true), to: "list")
+        try await api.send(.setDay(date("2026-10-20"), .meal("curry")), to: "list")
+
+        let bodies = transport.bodies
+        #expect(bodies[0]["meal_text"] as? String == "Pizza at Sam's")
+        #expect(bodies[0]["recipe_id"] is NSNull)
+        #expect(bodies[1]["meal_text"] is NSNull)
+        #expect(bodies[2]["meal_text"] == nil)
+        // A recipe clears the words on the server.
+        #expect(bodies[3]["meal_text"] == nil)
+    }
+
     @Test func aListFromAServerBeforeWeeksIsAPlainList() async throws {
         transport.reply = { _ in .status(200, #"{"id":"list","name":"Old","recipes":[],"items":[]}"#) }
 
@@ -314,6 +339,52 @@ struct WeekReplicaTests {
         #expect(days[0] == .meal("soup"))
         #expect(days[2] == .meal("curry"))
         #expect(phone.undo.banner?.message == "Swapped Saturday and Monday")
+    }
+
+    @Test func typingAMealFillsTheDayAndPutsNothingOnTheList() async {
+        phone.store.typeMeal(date("2026-10-18"), "  Pizza   at Sam's ")
+        #expect(days[1] == .typed("Pizza at Sam's"))
+
+        await phone.store.sync().value
+
+        #expect(dayCalls == [Call(method: "PUT", path: "/api/lists/list/days/2026-10-18")])
+        #expect(phone.transport.bodies.contains { $0["meal_text"] as? String == "Pizza at Sam's" })
+    }
+
+    @Test func typingOverARecipeTakesItOffTheDayAndLeavesItOnTheList() {
+        phone.store.typeMeal(date("2026-10-17"), "Leftovers")
+
+        #expect(days[0] == .typed("Leftovers"))
+        guard case .ready(let list) = phone.store.phase else { Issue.record("list not ready"); return }
+        #expect(list.recipes.contains("curry"))
+    }
+
+    @Test func removingOrBlankingATypedMealClearsTheDayWithUndo() {
+        phone.store.typeMeal(date("2026-10-18"), "Leftovers")
+        phone.store.typeMeal(date("2026-10-18"), "   ")
+
+        #expect(days[1] == .open)
+        #expect(phone.undo.banner?.message == "Took Leftovers off Sunday")
+        phone.undo.undoTapped()
+        #expect(days[1] == .typed("Leftovers"))
+    }
+
+    @Test func aTypedMealMovesAndSwapsLikeARecipe() {
+        phone.store.typeMeal(date("2026-10-18"), "Leftovers")
+        phone.store.moveMeal(from: date("2026-10-18"), to: date("2026-10-21")) { _ in "?" }
+        #expect(days[1] == .open)
+        #expect(days[4] == .typed("Leftovers"))
+        #expect(phone.undo.banner?.message == "Moved Leftovers to Wednesday")
+
+        phone.store.moveMeal(from: date("2026-10-21"), to: date("2026-10-17")) { _ in "?" }
+        #expect(days[0] == .typed("Leftovers"))
+        #expect(days[4] == .meal("curry"))
+    }
+
+    @Test func outIsRefusedOnATypedEvening() {
+        phone.store.typeMeal(date("2026-10-18"), "Leftovers")
+        phone.store.setOut(date("2026-10-18"), true)
+        #expect(days[1] == .typed("Leftovers"))
     }
 
     @Test func outOnlyAppliesToAnEveningWithNoMeal() {

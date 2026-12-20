@@ -145,7 +145,7 @@ import Observation
             let store = deps.library.list(list)
             await store.refresh()
             let free = {
-                Set(store.replica.current?.days.filter { $0.plan.meal == nil }.map(\.date) ?? [])
+                Set(store.replica.current?.days.filter { !$0.plan.isPlanned }.map(\.date) ?? [])
             }
             let waiting = free().intersection(evenings)
             let deadline = deps.now() + Chef.giveUpAfter

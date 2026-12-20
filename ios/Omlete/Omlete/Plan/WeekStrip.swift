@@ -84,7 +84,7 @@ struct WeekStrip: View {
                 guard case .second(true, let drag) = value, let drag else { return }
                 if lifted == nil {
                     guard let from = day(at: drag.startLocation.x),
-                          days.first(where: { $0.date == from })?.plan.meal != nil
+                          days.first(where: { $0.date == from })?.plan.isPlanned == true
                     else { return }
                     lifted = from
                 }
@@ -101,7 +101,7 @@ struct WeekStrip: View {
 
     /// VoiceOver's way to drag: "Move to Wednesday" for each other evening.
     @ViewBuilder private func moveActions(_ day: PlanDay) -> some View {
-        if let onMove, day.plan.meal != nil {
+        if let onMove, day.plan.isPlanned {
             ForEach(days.filter { $0.date != day.date }) { other in
                 Button("Move to \(other.date.dayLong)") { onMove(day.date, other.date) }
             }
@@ -110,7 +110,7 @@ struct WeekStrip: View {
 
     @ViewBuilder private func mark(_ day: PlanDay) -> some View {
         switch day.plan {
-        case .meal:
+        case .meal, .typed:
             Circle().fill(.yellow).frame(width: 8, height: 8)
         case .open where evenings[day.date]?.isBusy == true:
             Image(systemName: "calendar.badge.minus")
@@ -129,6 +129,7 @@ struct WeekStrip: View {
         let when = "\(day.date == today ? "Today, " : "")\(day.date.dayLong) \(day.date.longDate)"
         let what = switch day.plan {
         case .meal(let recipe): title(recipe) ?? "meal planned"
+        case .typed(let text): text
         case .open: "nothing planned"
         case .out: "out"
         }

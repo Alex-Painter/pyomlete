@@ -122,12 +122,25 @@ nonisolated extension PlanDate {
 /// that is both cannot be written down.
 nonisolated enum DayPlan: Codable, Hashable, Sendable {
     case meal(RecipeID)
+    /// A dinner typed in that isn't a recipe ("Leftovers"). It fills the
+    /// evening like a recipe and puts nothing on the list.
+    case typed(String)
     case open
     case out
+
+    /// The longest meal a person can type on a day; the server refuses longer.
+    static let typedMax = 120
 
     var meal: RecipeID? {
         if case .meal(let recipe) = self { recipe } else { nil }
     }
+
+    var typed: String? {
+        if case .typed(let text) = self { text } else { nil }
+    }
+
+    /// A recipe or a typed meal: the evening is planned.
+    var isPlanned: Bool { meal != nil || typed != nil }
 }
 
 nonisolated struct PlanDay: Codable, Hashable, Sendable, Identifiable {

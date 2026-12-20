@@ -165,26 +165,42 @@ struct StoreDependencies {
         apply(.setDay(date, .meal(recipe)))
     }
 
-    /// Takes the meal off its evening at once, with Undo. It stays on the list
-    /// as an any-day meal, so Undo only has to put the day back.
+    /// Takes the meal off its evening at once, with Undo. A recipe stays on
+    /// the list as an any-day meal, so Undo only has to put the day back.
     func clearDay(_ date: PlanDate, title: String) {
-        guard let recipe = day(date)?.plan.meal else { return }
+        guard let plan = day(date)?.plan, plan.isPlanned else { return }
         apply(.setDay(date, .open))
         deps.undo.offer("Took \(title) off \(date.dayLong)", undo: { [weak self] in
-            self?.apply(.setDay(date, .meal(recipe)))
+            self?.apply(.setDay(date, plan))
         })
     }
 
+    /// Notes down a dinner that isn't a recipe ("Leftovers"). It fills the
+    /// evening and puts nothing on the list; a recipe on the day comes off it
+    /// and stays on the list as an any-day meal. Blank clears the day, with Undo.
+    func typeMeal(_ date: PlanDate, _ text: String) {
+        guard let plan = day(date)?.plan else { return }
+        let words = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(DayPlan.typedMax))
+        guard words != (plan.typed ?? "") else { return }
+        if words.isEmpty {
+            clearDay(date, title: plan.typed ?? "the meal")
+        } else {
+            apply(.setDay(date, .typed(words)))
+        }
+    }
+
     /// Drags the meal on `from` onto `to`: onto an open evening it moves, onto
-    /// a planned one the two swap. At once, with Undo, and offline like any day change.
+    /// a planned one the two swap. A typed meal moves like a recipe. At once,
+    /// with Undo, and offline like any day change.
     func moveMeal(from: PlanDate, to: PlanDate, title: (RecipeID) -> String) {
         guard let days = replica.current?.days else { return }
         let changes = MealMove.changes(days, from: from, to: to)
-        guard changes.count == 2, case .meal(let moved) = changes[0].plan else { return }
+        guard changes.count == 2 else { return }
+        let moved = changes[0].plan.meal.map(title) ?? changes[0].plan.typed ?? "the meal"
         let before = changes.compactMap { change in days.first { $0.date == change.date }.map { ($0.date, $0.plan) } }
         for change in changes { apply(.setDay(change.date, change.plan)) }
-        let message = changes[1].plan.meal != nil
-            ? "Swapped \(from.dayLong) and \(to.dayLong)" : "Moved \(title(moved)) to \(to.dayLong)"
+        let message = changes[1].plan.isPlanned
+            ? "Swapped \(from.dayLong) and \(to.dayLong)" : "Moved \(moved) to \(to.dayLong)"
         deps.undo.offer(message, undo: { [weak self] in
             for (date, plan) in before { self?.apply(.setDay(date, plan)) }
         })
@@ -198,7 +214,7 @@ struct StoreDependencies {
 
     /// Out for the evening, or back in. An evening with a meal keeps it.
     func setOut(_ date: PlanDate, _ out: Bool) {
-        guard let day = day(date), day.plan.meal == nil else { return }
+        guard let day = day(date), !day.plan.isPlanned else { return }
         apply(.setDay(date, out ? .out : .open))
     }
 
