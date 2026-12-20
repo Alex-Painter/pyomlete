@@ -15,7 +15,8 @@ Chef's chat, a sheet over the screen on show with three heights: a bar with Chef
 - `chef-away` gives a reply's changes one banner with Undo when the chat is not on screen: closed, at the bar, or under Shop or Cook.
 - `chef-photos` sends up to six photos with a message, re-encoded as Add's are.
 - `chef-failure` keeps what Chef said before a failure and says it couldn't answer; with no connection it says Chef needs one.
-- `chef-new-chat` starts again, dropping a reply still coming. The chat lasts while the app runs, as on the web.
+- `chef-new-chat` starts again, dropping a reply still coming. The server keeps the old chat.
+- `chef-past-chats` is Past chats in the header (`chef.pastChatsButton`): the server's chats newest first, today's by time and older ones by day, the open one marked. Tapping one (`chef.pastChat.<id>`) carries it on. A photo it had shows as "Photo" and is not sent again, and a change older than a week has no Undo. `chef.backToChatButton` goes back.
 
 ## How to get to it (user POV)
 
@@ -48,6 +49,7 @@ Against the canned Chef (`$V chef-stub start` first):
 - **A reply that fails.** `$V type chef.messageField "please fail"`, `$V tap chef.sendButton`, `$V expect "Chef couldn't answer. Try again?"`. "Let me find that." stays above it.
 - **Photos.** `$V tap chef.addPhotosButton` opens the system picker, which has no identifiers. Tap a photo and the check with the iOS Simulator control tool by device point (on iPhone 17 Pro the first photo is near (67, 410) and the check near (366, 144)), then `$V expect-id chef.removePhoto.0`, type and send. The stub logs `with 1 photo(s)`.
 - **New chat.** `$V tap chef.newChatButton`, `$V expect-id chef.empty`.
+- **Past chats.** The canned Chef keeps nothing and a real reply needs a model, so write chats straight into Mongo: `docker exec omlete-ios-verify-mongo mongosh -quiet --eval 'db.getSiblingDB("omlete").chef_chats.insertOne({_id:"verify-old",title:"Add milk to the list",updated_at:new Date(Date.now()-3*86400000),messages:[{id:"u1",role:"user",parts:[{type:"file",mediaType:"image/jpeg",url:""},{type:"text",text:"Add milk to the list"}]},{id:"a1",role:"assistant",parts:[{type:"tool-add_item",toolCallId:"c1",state:"output-available",input:{name:"milk"},output:{done:"Added milk to Verify Fixture List",undo:"expiredaction"}},{type:"text",text:"Milk is on the list."}]}]})'`. Then `$V tap tab.chef`, `$V tap chef.pastChatsButton`, `$V expect "Add milk to the list"` (dated, three days ago), `$V tap chef.pastChat.verify-old`, `$V expect "Milk is on the list."`, `$V expect "Photo"`. The change row `chef.change.expiredaction` has no `chef.undo.expiredaction`, because that action id has no undo record.
 
 ## Gotchas
 

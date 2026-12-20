@@ -264,4 +264,77 @@ import Testing
         nav.startCooking("r2")
         #expect(nav.chefPage == .cook("r2"))
     }
+
+    // MARK: Past chats
+
+    nonisolated private static let pastChat = #"""
+    {"id":"old","title":"Add milk","undoable":["act2"],"undone":["act3"],"messages":[
+     {"id":"u1","role":"user","parts":[{"type":"file","mediaType":"image/jpeg","url":""},{"type":"text","text":"Add milk"}]},
+     {"id":"a1","role":"assistant","parts":[
+      {"type":"tool-add_item","toolCallId":"c1","state":"output-available","input":{"name":"milk"},"output":{"done":"Added milk","undo":"act1"}},
+      {"type":"tool-add_item","toolCallId":"c2","state":"output-available","input":{"name":"eggs"},"output":{"done":"Added eggs","undo":"act2"}},
+      {"type":"tool-add_item","toolCallId":"c3","state":"output-available","input":{"name":"jam"},"output":{"done":"Added jam","undo":"act3"}},
+      {"type":"text","text":"Done."}]}]}
+    """#
+
+    private func pastChatsAnswer(_ list: String = #"[{"id":"old","title":"Add milk","updated_at":"2026-12-19T09:30:00"}]"#) {
+        phone.serverAnswers { call in
+            if call == .init(method: "GET", path: "/api/chef/chats") { return .status(200, list) }
+            if call == .init(method: "GET", path: "/api/chef/chats/old") { return .status(200, Self.pastChat) }
+            if call == askChef { return .streaming(Self.addedMilk) }
+            if call.path.hasPrefix("/api/chef/actions/") { return .status(200) }
+            if call == getLists { return .status(200, Phone.listsJSON) }
+            if call.path == "/api/recipes/" || call.path == "/api/suggestions/" { return .status(200, "[]") }
+            if call.path == "/api/weeks/current" { return .status(200, "null") }
+            return nil
+        }
+    }
+
+    @Test func pastChatsListsTheServersChats() async {
+        pastChatsAnswer()
+        await chat.loadPastChats()
+        guard case .loaded(let chats) = chat.pastChats else { Issue.record("not loaded"); return }
+        #expect(chats.map(\.id) == ["old"])
+        #expect(chats.first?.title == "Add milk")
+    }
+
+    @Test func pastChatsThatCannotLoadSaySo() async {
+        phone.serverAnswers { _ in .status(500) }
+        await chat.loadPastChats()
+        #expect(chat.pastChats == .failed)
+    }
+
+    @Test func aReopenedChatCarriesOnWithOnlyItsUndoableChangesUndoable() async throws {
+        pastChatsAnswer()
+        chat.open("old")
+        await eventually { chat.messages.count == 2 }
+        #expect(chat.currentChatID == "old")
+        #expect(chat.messages[0].parts == [.missingPhoto, .text("Add milk")])
+        #expect(chat.messages[1].changes.map(\.undo) == ["act1", "act2", "act3"])
+        #expect(chat.undone == ["act3"])
+        #expect(chat.locked == ["act1", "act3"])
+        await sendAndWait("and bread")
+        let body = try #require(chatBodies().last)
+        #expect(body["id"] as? String == "old")
+        let messages = try #require(body["messages"] as? [[String: Any]])
+        let first = try #require(messages.first?["parts"] as? [[String: Any]])
+        // The photo was not kept, so it is not sent again.
+        #expect(first.map { $0["type"] as? String } == ["text"])
+    }
+
+    @Test func aNewChatAfterAReopenedOneStartsClean() async {
+        pastChatsAnswer()
+        chat.open("old")
+        await eventually { !chat.messages.isEmpty }
+        chat.reset()
+        #expect(chat.messages.isEmpty && chat.undone.isEmpty && chat.locked.isEmpty)
+        #expect(chat.currentChatID == nil)
+    }
+
+    @Test func aChatThatCannotOpenSaysSo() async {
+        phone.serverAnswers { _ in .status(404) }
+        chat.open("gone")
+        await eventually { chat.failure != nil }
+        #expect(chat.failure == "Couldn't open that chat. Try again?")
+    }
 }

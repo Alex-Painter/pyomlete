@@ -67,6 +67,9 @@ nonisolated enum ChefPart: Equatable, Sendable {
     case text(String)
     /// Only in what was sent: a photo of a recipe.
     case photo(RecipePhoto)
+    /// A photo in a reopened chat: the server does not keep photos, so the
+    /// chat shows where one was and never sends it again.
+    case missingPhoto
     case tool(ChefTool)
 
     var isText: Bool {
@@ -155,4 +158,20 @@ nonisolated enum ChefPage: Equatable, Sendable {
         case .cook(let id): "/cook/\(id.rawValue)"
         }
     }
+}
+
+/// A past conversation, as Past chats lists it.
+nonisolated struct ChefChatSummary: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let updatedAt: Date
+}
+
+/// A past conversation to carry on, with which of its changes can still be
+/// undone and which were. Older changes are neither: Undo is kept for a week.
+nonisolated struct PastChefChat: Equatable, Sendable {
+    let id: String
+    let messages: [ChefMessage]
+    let undoable: Set<ChefActionID>
+    let undone: Set<ChefActionID>
 }

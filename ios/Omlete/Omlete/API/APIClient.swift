@@ -313,6 +313,17 @@ nonisolated struct APIClient: Sendable {
         _ = try await call("POST", "chef/actions/\(id.rawValue)/undo")
     }
 
+    /// Past conversations with Chef, newest first.
+    func chefChats() async throws(APIError) -> [ChefChatSummary] {
+        try await decode(Wire.chefChats, from: call("GET", "chef/chats"))
+    }
+
+    /// One past conversation, to carry on.
+    func chefChat(_ id: String) async throws(APIError) -> PastChefChat {
+        let path = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? id
+        return try await decode(Wire.pastChefChat, from: call("GET", "chef/chats/\(path)"))
+    }
+
     /// Sends the conversation from `page` and answers with Chef's reply as it
     /// streams in. A request the server will not take throws here, before any
     /// event; a reply cut short or unreadable throws from the stream.

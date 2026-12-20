@@ -25,7 +25,8 @@ enum ChefHeight: Equatable {
 }
 
 /// The chat with Chef, app-wide like `Library`, so closing the sheet or
-/// changing screen keeps it. Like the web it lasts until the app is closed.
+/// changing screen keeps it. The server keeps every chat when Chef finishes a
+/// reply, and Past chats reopens one to carry on.
 ///
 /// Chef acts at once and every change it makes comes with Undo: beside the
 /// change in the chat while the chat is on screen, and as one banner for the
@@ -37,6 +38,15 @@ enum ChefHeight: Equatable {
     /// The last request or Undo that failed, said in the chat.
     private(set) var failure: String?
     private(set) var undone: Set<ChefActionID> = []
+    /// Changes in a reopened chat that can no longer be undone.
+    private(set) var locked: Set<ChefActionID> = []
+    private(set) var pastChats = PastChats.loading
+
+    enum PastChats: Equatable {
+        case loading
+        case failed
+        case loaded([ChefChatSummary])
+    }
 
     @ObservationIgnored private let deps: ChefChatDependencies
     @ObservationIgnored private var chatID: String
@@ -133,12 +143,50 @@ enum ChefHeight: Equatable {
         }
     }
 
-    /// New chat: forgets the conversation, and stops a reply still coming.
+    /// New chat: starts afresh, and stops a reply still coming. The server keeps the old one.
     func reset() {
-        replying?.cancel()
-        replying = nil
+        stopReplying()
         chatID = deps.newID()
         messages = []
+        undone = []
+        locked = []
+    }
+
+    /// The chat on screen, for Past chats to mark; nil before anything is said.
+    var currentChatID: String? { messages.isEmpty ? nil : chatID }
+
+    /// Past conversations, newest first.
+    func loadPastChats() async {
+        if case .failed = pastChats { pastChats = .loading }
+        do throws(APIError) {
+            pastChats = .loaded(try await deps.api.chefChats())
+        } catch {
+            if case .loaded = pastChats { return }
+            pastChats = .failed
+        }
+    }
+
+    /// Carries on a past chat from where it was left.
+    func open(_ id: String) {
+        guard id != currentChatID else { return }
+        stopReplying()
+        Task {
+            do throws(APIError) {
+                let past = try await deps.api.chefChat(id)
+                chatID = past.id
+                messages = past.messages
+                undone = past.undone
+                let changes = Set(past.messages.flatMap(\.changes).map(\.undo))
+                locked = changes.subtracting(past.undoable)
+            } catch {
+                failure = "Couldn't open that chat. Try again?"
+            }
+        }
+    }
+
+    private func stopReplying() {
+        replying?.cancel()
+        replying = nil
         failure = nil
         isReplying = false
     }

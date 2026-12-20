@@ -288,6 +288,8 @@ nonisolated enum Wire {
                 switch part {
                 case .text(let text):
                     return text.isEmpty ? nil : .object(["type": "text", "text": .string(text)])
+                case .missingPhoto:
+                    return nil
                 case .photo(let photo):
                     return .object([
                         "type": "file", "mediaType": "image/jpeg",
@@ -307,6 +309,49 @@ nonisolated enum Wire {
             "trigger": "submit-message", "id": .string(chat), "messages": .array(messages),
             "page": .object(["path": .string(page.path)]),
         ]))
+    }
+
+    static func chefChats(_ data: Data) throws -> [ChefChatSummary] {
+        try JSONDecoder().decode([ChefChatSummaryDTO].self, from: data).compactMap { dto in
+            date(dto.updated_at).map { ChefChatSummary(id: dto.id, title: dto.title, updatedAt: $0) }
+        }
+    }
+
+    static func pastChefChat(_ data: Data) throws -> PastChefChat {
+        let dto = try JSONDecoder().decode(PastChefChatDTO.self, from: data)
+        return PastChefChat(
+            id: dto.id, messages: storedMessages(dto.messages),
+            undoable: Set(dto.undoable.map { ChefActionID($0) }), undone: Set(dto.undone.map { ChefActionID($0) }))
+    }
+
+    /// A kept chat as the app shows it: the inverse of `chefChat`, since the
+    /// server keeps the chat in the shape it was sent (`fromRequestMessages` on the web).
+    static func storedMessages(_ messages: [JSONValue]) -> [ChefMessage] {
+        messages.compactMap { message in
+            guard let id = message["id"]?.string, let role = message["role"]?.string.flatMap(ChefMessage.Role.init)
+            else { return nil }
+            guard case .array(let stored) = message["parts"] ?? .array([]) else { return nil }
+            let parts = stored.compactMap { part -> ChefPart? in
+                guard let type = part["type"]?.string else { return nil }
+                if type == "text" {
+                    return part["text"]?.string.flatMap { $0.isEmpty ? nil : .text($0) }
+                }
+                if type == "file" {
+                    // Photos are not kept (server/chef/history.py), so their url is empty.
+                    guard let url = part["url"]?.string, let comma = url.firstIndex(of: ","),
+                          let jpeg = Data(base64Encoded: String(url[url.index(after: comma)...]))
+                    else { return .missingPhoto }
+                    return .photo(RecipePhoto(id: UUID(), jpeg: jpeg))
+                }
+                guard type.hasPrefix("tool-"), let callID = part["toolCallId"]?.string else { return nil }
+                let failed = part["state"]?.string == "output-error"
+                return .tool(ChefTool(
+                    callID: callID, name: String(type.dropFirst(5)), input: part["input"],
+                    state: failed ? .failed(part["errorText"]?.string ?? "") : .done(part["output"] ?? .null),
+                    providerExecuted: false))
+            }
+            return ChefMessage(id: id, role: role, parts: parts)
+        }
     }
 
     fileprivate static func source(_ name: String?, _ url: String?) -> RecipeSource? {
@@ -339,6 +384,19 @@ nonisolated enum Wire {
     static func encode(_ value: some Encodable) throws(APIError) -> Data {
         do { return try JSONEncoder().encode(value) } catch { throw .rejected(400) }
     }
+}
+
+nonisolated private struct ChefChatSummaryDTO: Decodable {
+    let id: String
+    let title: String
+    let updated_at: String
+}
+
+nonisolated private struct PastChefChatDTO: Decodable {
+    let id: String
+    let messages: [JSONValue]
+    let undoable: [String]
+    let undone: [String]
 }
 
 nonisolated private struct SummaryDTO: Decodable {

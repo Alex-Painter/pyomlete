@@ -46,6 +46,7 @@ private struct ChefSheet: View {
     @FocusState private var typing: Bool
     /// The height to go back to when typing ends.
     @State private var heightBeforeTyping: ChefHeight?
+    @State private var showingPastChats = false
 
     var body: some View {
         Group {
@@ -54,8 +55,15 @@ private struct ChefSheet: View {
             } else {
                 VStack(spacing: 0) {
                     header
-                    ChefConversation()
-                    ChefComposer(focus: $typing)
+                    if showingPastChats {
+                        PastChats { id in
+                            showingPastChats = false
+                            chat.open(id)
+                        }
+                    } else {
+                        ChefConversation()
+                        ChefComposer(focus: $typing)
+                    }
                 }
             }
         }
@@ -92,12 +100,26 @@ private struct ChefSheet: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: ChefSymbol.name)
-            Text("Chef")
+            if showingPastChats {
+                Button("Back to chat", systemImage: "chevron.left") { showingPastChats = false }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("chef.backToChatButton")
+            } else {
+                Image(systemName: ChefSymbol.name)
+            }
+            Text(showingPastChats ? "Past chats" : "Chef")
                 .font(.headline)
                 .accessibilityIdentifier("chef.title")
             Spacer()
-            Button("New chat", systemImage: "square.and.pencil") { chat.reset() }
+            if !showingPastChats {
+                Button("Past chats", systemImage: "clock.arrow.circlepath") { showingPastChats = true }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("chef.pastChatsButton")
+            }
+            Button("New chat", systemImage: "square.and.pencil") {
+                chat.reset()
+                showingPastChats = false
+            }
                 .labelStyle(.iconOnly)
                 .accessibilityIdentifier("chef.newChatButton")
             Button("Close Chef", systemImage: "xmark") { chat.height = .closed }
@@ -113,6 +135,63 @@ private struct ChefSheet: View {
 
 enum ChefSymbol {
     static let name = "bubble.left.and.text.bubble.right"
+}
+
+/// Past conversations, newest first: today's by time, older ones by day. Tapping one carries it on.
+private struct PastChats: View {
+    let open: (String) -> Void
+    @Environment(ChefChat.self) private var chat
+
+    var body: some View {
+        Group {
+            switch chat.pastChats {
+            case .loading:
+                ProgressView()
+                    .accessibilityLabel("Loading past chats")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .failed:
+                message("Couldn't load past chats. Try again?", color: .red)
+            case .loaded(let chats) where chats.isEmpty:
+                message("Your chats with Chef will show here.", color: .secondary)
+            case .loaded(let chats):
+                List(chats) { past in
+                    Button { open(past.id) } label: {
+                        HStack(spacing: 12) {
+                            Text(past.title)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(Self.when(past.updatedAt))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(past.id == chat.currentChatID ? Color(.secondarySystemFill) : nil)
+                    .accessibilityAddTraits(past.id == chat.currentChatID ? .isSelected : [])
+                    .accessibilityIdentifier("chef.pastChat.\(past.id)")
+                }
+                .listStyle(.plain)
+            }
+        }
+        .task { await chat.loadPastChats() }
+        .accessibilityIdentifier("chef.pastChats")
+    }
+
+    private func message(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(color)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    static func when(_ date: Date, now: Date = .now) -> String {
+        Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
 }
 
 /// The messages, each change Chef made with its own Undo, and how the last request went.
@@ -194,6 +273,13 @@ private struct UserMessage: View {
                             .frame(width: 96, height: 96)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
+                case .missingPhoto:
+                    Label("Photo", systemImage: "photo")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 16))
                 case .text(let text):
                     Text(text)
                         .padding(.horizontal, 12)
@@ -257,7 +343,7 @@ private struct ChefPartView: View {
             if !isUndone, let link = change.link {
                 openButton(link, identifier: "chef.open.\(change.undo.rawValue)")
             }
-            if !isUndone {
+            if !isUndone, !chat.locked.contains(change.undo) {
                 Button("Undo", systemImage: "arrow.uturn.backward") { chat.undo([change]) }
                     .fontWeight(.semibold)
                     .accessibilityIdentifier("chef.undo.\(change.undo.rawValue)")
