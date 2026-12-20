@@ -198,6 +198,10 @@ nonisolated enum Wire {
     }
 
     /// `null` when no plan is waiting.
+    static func device(environment: String, choices: PushChoices) throws(APIError) -> Data {
+        try encode(DeviceDTO(environment: environment, week_ready: choices.weekReady, recipe_ready: choices.recipeReady))
+    }
+
     static func missedWeek(_ data: Data) throws -> PlanDate? {
         try planDate(JSONDecoder().decode(MissedWeekDTO?.self, from: data)?.week_of)
     }
@@ -469,6 +473,12 @@ nonisolated private struct DetailDTO: Decodable {
     let week_start: String?
     let days: [DayDTO]?
     let cooked: [String]?
+}
+
+nonisolated private struct DeviceDTO: Encodable {
+    let environment: String
+    let week_ready: Bool
+    let recipe_ready: Bool
 }
 
 nonisolated private struct MissedWeekDTO: Decodable {

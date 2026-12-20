@@ -75,3 +75,4 @@ Preconditions:
 - A change made within the five seconds of a delete's banner is saved with the deleted aisle still in its place: one PUT, and none on Undo. The helper is too slow for a second action inside the banner (about five seconds a step); taps by coordinate through the iOS Simulator tool do it.
 - While that banner is up the deleted aisle's name is still taken: adding or renaming to it is refused with "<name> is being deleted. Tap Undo to keep it."
 - Settings can be open under more than one tab at once. Each shows the same order.
+- `settings-notifications`: Week ready (`settings.notifications.weekReadyToggle`) and Recipe ready (`settings.notifications.recipeReadyToggle`), each change sent with `PUT /api/devices/{token}`. Shown only once the app has a push token, which needs the Push capability in Xcode; the simulator build without it shows no section, asks no permission and sends nothing to `/api/devices`.

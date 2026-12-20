@@ -257,11 +257,15 @@ enum PhotoState: Equatable {
     func fewer() { move { $0.setServings({ $0.fewer() }, now: $1) } }
 
     func startTimer(_ found: DetectedTimer) {
-        move { $0.startTimer(found, id: UUID(), now: $1) }
+        let id = UUID()
+        move { $0.startTimer(found, id: id, now: $1) }
+        guard let session = record?.session, let timer = session.timers.first(where: { $0.id == id }) else { return }
+        deps.timerStarted(timer, self.id, session.recipe.title)
     }
 
     func dismissTimer(_ id: UUID) {
         mutate { $0.session.dismissTimer(id) }
+        deps.timerDismissed(id)
     }
 
     /// Optimistic and durable: shows at once, is saved, and is sent. If it

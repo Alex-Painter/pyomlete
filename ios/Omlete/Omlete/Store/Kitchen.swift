@@ -11,6 +11,9 @@ struct KitchenDependencies {
     /// Called with a recipe as an edit saved it. The library keeps its own
     /// summary of every recipe, and Kitchen never writes Library's state.
     var recipeSaved: (Recipe) -> Void = { _ in }
+    /// A timer started, for the alert when it ends in the background: the timer, its recipe and title.
+    var timerStarted: (CookTimer, RecipeID, String) -> Void = { _, _, _ in }
+    var timerDismissed: (UUID) -> Void = { _ in }
 }
 
 /// App-wide owner of cooking, beside `Library`. Library owns lists; Kitchen

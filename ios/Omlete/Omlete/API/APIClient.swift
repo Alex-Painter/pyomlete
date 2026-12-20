@@ -303,6 +303,11 @@ nonisolated struct APIClient: Sendable {
         return try await decode(Wire.week, from: call("POST", "weeks/plan", body: body, patience: .slow))
     }
 
+    /// Keeps this phone's push token and the notifications it wants. Sent again whenever either changes.
+    func registerDevice(_ token: String, environment: String, choices: PushChoices) async throws(APIError) {
+        _ = try await call("PUT", "devices/\(token)", body: try Wire.device(environment: environment, choices: choices))
+    }
+
     /// The week Chef's weekly run failed to plan, while it has no plan; nil otherwise.
     func missedWeek() async throws(APIError) -> PlanDate? {
         try await decode(Wire.missedWeek, from: call("GET", "weeks/missed"))

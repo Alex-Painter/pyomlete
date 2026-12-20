@@ -12,6 +12,7 @@ struct WeekCard: View {
 
     @Environment(Chef.self) private var chef
     @Environment(AppNavigation.self) private var navigation
+    @Environment(Notifications.self) private var notifications
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -91,6 +92,8 @@ struct WeekCard: View {
             .disabled(chef.week.isMaking)
         }
         .padding(.vertical, 4)
+        // The first week card is when "Your week is ready" would help, so permission is asked then.
+        .task { await notifications.askIfNeeded() }
     }
 }
 

@@ -13,6 +13,7 @@ struct SettingsScreen: View {
     @Environment(Chef.self) private var chef
     @Environment(ChefChat.self) private var chefChat
     @Environment(CalendarReader.self) private var calendar
+    @Environment(Notifications.self) private var notifications
 
     @State private var drafts = AisleDrafts()
     /// True from the start: the screen asks as it appears, and must not say it failed before it has.
@@ -58,6 +59,10 @@ struct SettingsScreen: View {
             // Without the calendar usage key in Info.plist, asking would end the app, so the row waits for it.
             if calendar.canAsk {
                 UseMyCalendar(calendar: calendar)
+            }
+            // Only once the build can receive pushes; until then there is nothing to choose.
+            if notifications.isAvailable {
+                NotificationChoices(notifications: notifications)
             }
             WhatChefKnows(memory: chef.memory) { chefChat.height = .half }
         }
@@ -294,6 +299,34 @@ private struct PlanningTheWeek: View {
                 """)
             .accessibilityIdentifier("settings.planningFooter")
         }
+    }
+}
+
+/// Which notifications Chef sends this phone. Each change is sent to the server at once.
+private struct NotificationChoices: View {
+    let notifications: Notifications
+
+    var body: some View {
+        Section {
+            Toggle("Your week is ready", isOn: choice(\.weekReady))
+                .accessibilityIdentifier("settings.notifications.weekReadyToggle")
+            Toggle("A recipe is ready", isOn: choice(\.recipeReady))
+                .accessibilityIdentifier("settings.notifications.recipeReadyToggle")
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text("When Chef has planned your week, and when an idea you saved has become a recipe.")
+        }
+    }
+
+    private func choice(_ key: WritableKeyPath<PushChoices, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { notifications.choices[keyPath: key] },
+            set: { on in
+                var next = notifications.choices
+                next[keyPath: key] = on
+                notifications.setChoices(next)
+            })
     }
 }
 
