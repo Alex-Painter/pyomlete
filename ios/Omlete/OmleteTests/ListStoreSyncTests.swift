@@ -254,7 +254,7 @@ import Testing
         phone.relaunch()
         phone.serverAnswers { $0.method == "GET" ? .status(500) : nil }
 
-        phone.store.reorder("Bakery", moving: IndexSet(integer: 1), to: 0)
+        phone.store.drag(.reorder(category: "Bakery", itemIDs: ["rolls", "bread"]))
         await phone.store.sync().value
 
         guard case .ready(let list) = phone.store.phase else { Issue.record("list not ready"); return }
@@ -262,6 +262,28 @@ import Testing
         #expect(phone.transport.calls.first == Call(method: "PUT", path: "/api/lists/list/items/reorder"))
         #expect(phone.transport.bodies[0]["category"] as? String == "Bakery")
         #expect(phone.transport.bodies[0]["item_ids"] as? [String] == ["rolls", "bread"])
+    }
+
+    @Test func aDragIntoAnotherAisleSendsTheAisleThenTheOrderWithUndo() async {
+        phone.serverAnswers { $0.method == "GET" ? .status(500) : nil }
+        let bread = ListItem(id: "bread", name: "bread", amount: nil, unit: nil, category: "Bakery", checked: false, sources: [])
+
+        phone.store.drag(.move(bread, category: "Dairy", aisle: "Dairy", itemIDs: ["bread", "milk"]))
+        await phone.store.sync().value
+
+        #expect(item("bread")?.category == "Dairy")
+        #expect(phone.undo.banner?.message == "Moved bread to Dairy")
+        let sent = zip(phone.transport.calls, phone.transport.bodies).filter { $0.0.method != "GET" }
+        #expect(sent.map(\.0.description) == ["PATCH /api/lists/list/items/bread", "PUT /api/lists/list/items/reorder"])
+        #expect(sent.first?.1["category"] as? String == "Dairy")
+        #expect(sent.last?.1["item_ids"] as? [String] == ["bread", "milk"])
+
+        phone.undo.undoTapped()
+        await phone.store.sync().value
+
+        #expect(item("bread")?.category == "Bakery")
+        guard case .ready(let list) = phone.store.phase else { Issue.record("list not ready"); return }
+        #expect(list.items.map(\.name) == ["bread", "milk"])
     }
 
     @Test func aListDeletedElsewhereIsGone() async {

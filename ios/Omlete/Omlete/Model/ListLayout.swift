@@ -7,11 +7,6 @@ nonisolated struct ListLayout: Equatable, Sendable {
         let name: String
         let items: [ListItem]
         var id: String { name }
-
-        /// The aisle's ids after a drag, in the shape `onMove` reports it.
-        func ids(moving offsets: IndexSet, to destination: Int) -> [ItemID] {
-            items.map(\.id).moving(offsets, to: destination)
-        }
     }
 
     static let fallbackAisle = "Other"

@@ -359,14 +359,35 @@ struct PlanScreen: View {
             }
         }
 
-        ForEach(layout.aisles) { aisle in
-            Section(aisle.name) {
-                ForEach(aisle.items) { item in
+        // One run of rows, each aisle's name above its items, so a drag can
+        // carry an item into another aisle (SwiftUI moves a row only within its own ForEach).
+        Section {
+            ForEach(layout.rows) { entry in
+                switch entry {
+                case .aisle(let aisle):
+                    Text(aisle.name)
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 14)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 4, trailing: 20))
+                        .moveDisabled(true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("plan.aisle.\(aisle.name)")
+                case .item(let item, let first, let last):
                     row(item, in: store)
+                        .listRowBackground(AisleCard(first: first, last: last))
+                        .listRowSeparator(last ? .hidden : .automatic, edges: .bottom)
+                        // List keeps a moved row's old background unless the row is new to it.
+                        .id("\(item.id.rawValue).\(first).\(last)")
                 }
-                .onMove { store.reorder(aisle.name, moving: $0, to: $1) }
+            }
+            .onMove { offsets, destination in
+                if let drag = layout.drag(moving: offsets, to: destination) { store.drag(drag) }
             }
         }
+        .listSectionSpacing(.compact)
 
         if !layout.got.isEmpty {
             Section {
@@ -423,4 +444,18 @@ private struct CalendarRead: Equatable {
     let days: [PlanDate]
     let isOn: Bool
     let changes: Int
+}
+
+/// An item row's background in Plan's aisles: the aisle's items read as one
+/// card, rounded where the aisle starts and ends.
+private struct AisleCard: View {
+    let first: Bool
+    let last: Bool
+
+    var body: some View {
+        UnevenRoundedRectangle(
+            topLeadingRadius: first ? 26 : 0, bottomLeadingRadius: last ? 26 : 0,
+            bottomTrailingRadius: last ? 26 : 0, topTrailingRadius: first ? 26 : 0)
+            .fill(Color(.secondarySystemGroupedBackground))
+    }
 }

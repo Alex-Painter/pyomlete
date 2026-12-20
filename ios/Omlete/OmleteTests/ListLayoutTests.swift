@@ -56,12 +56,4 @@ struct ListLayoutTests {
         #expect(layout.got.map(\.id) == ["a", "c"])
         #expect(layout.remaining == 1)
     }
-
-    @Test func aDragReportsTheAislesNewOrder() {
-        let aisle = ListLayout(list([item("a", "X"), item("b", "X"), item("c", "X")]), aisleOrder: []).aisles[0]
-
-        #expect(aisle.ids(moving: IndexSet(integer: 0), to: 3) == ["b", "c", "a"])
-        #expect(aisle.ids(moving: IndexSet(integer: 2), to: 0) == ["c", "a", "b"])
-        #expect(aisle.ids(moving: IndexSet(integer: 1), to: 1) == ["a", "b", "c"])
-    }
 }

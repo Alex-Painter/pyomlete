@@ -125,13 +125,24 @@ struct StoreDependencies {
         hold([.removeRecipe(recipe)], saying: "Removed \(title) and its ingredients")
     }
 
-    func reorder(_ category: String, moving offsets: IndexSet, to destination: Int) {
-        guard let list = replica.current,
-              let aisle = ListLayout(list, aisleOrder: []).aisles.first(where: { $0.name == category })
-        else { return }
-        let ids = aisle.ids(moving: offsets, to: destination)
-        guard ids != aisle.items.map(\.id) else { return }
-        apply(.reorder(category: category, itemIDs: ids))
+    /// A row dragged along Plan's aisles: in its own aisle it reorders, into
+    /// another it takes that aisle and lands where dropped, at once with Undo,
+    /// which puts it back in its old aisle and place. The new aisle is sent
+    /// before the order, both through the offline queue.
+    func drag(_ drag: AisleDrag) {
+        switch drag {
+        case .reorder(let category, let ids):
+            apply(.reorder(category: category, itemIDs: ids))
+        case .move(let item, let category, let aisle, let ids):
+            let from = item.category
+            let fromOrder = (replica.current?.items ?? []).filter { $0.category == from }.map(\.id)
+            apply(.patch(item.id, .category(category)))
+            apply(.reorder(category: category, itemIDs: ids))
+            deps.undo.offer("Moved \(item.name) to \(aisle)", undo: { [weak self] in
+                self?.apply(.patch(item.id, .category(from)))
+                self?.apply(.reorder(category: from, itemIDs: fromOrder))
+            })
+        }
     }
 
     func rename(_ name: String) {
