@@ -6,6 +6,7 @@ One list. A week list opens on its seven evenings: a Week and List switch and a 
 
 - `plan-week-open` opens a week list on Week with today selected when it is in the week, else the first evening still to plan. The choice is held: planning or marking Out never moves it on its own.
 - `plan-week-strip` shows each evening with a dot for a meal, a ring for open and a moon for Out, today labelled Today. A tap selects it.
+- `plan-week-move` holds a planned evening in the strip (about 0.3 s) and drags it onto another: onto an open evening it moves ("Moved <title> to <Weekday>"), onto a planned one the two swap ("Swapped <Weekday> and <Weekday>"), both with Undo, both days sent through the offline queue. Each evening keeps its Quick night. VoiceOver: "Move to <Weekday>" actions. Drive it with XCUITest `press(forDuration: 0.8, thenDragTo:)` between `plan.day.<iso>` buttons.
 - `plan-week-pick` plans the selected evening from the library and moves the selection to the next open evening, wrapping round the week. Tapping the meal already on that evening takes it off, as Clear does.
 - `plan-day-clear` (Clear on the card) takes the meal off its evening at once, with Undo. The meal stays on the list as an any-day meal.
 - `plan-day-out` marks an open evening Out in one tap; an Out evening offers Plan anyway.

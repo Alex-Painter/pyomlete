@@ -169,9 +169,12 @@ struct PlanScreen: View {
             .padding(3)
             .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
             if focus.view == .week {
-                WeekStrip(days: list.days, selected: selected, today: today, title: { library.meal($0)?.title }, evenings: evenings) {
-                    focus.select($0)
-                }
+                WeekStrip(
+                    days: list.days, selected: selected, today: today, title: { library.meal($0)?.title },
+                    evenings: evenings, onSelect: { focus.select($0) },
+                    onMove: { from, to in
+                        library.list(list.id).moveMeal(from: from, to: to) { library.meal($0)?.title ?? "the meal" }
+                    })
             }
         }
         .padding(.horizontal, 16)

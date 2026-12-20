@@ -295,6 +295,27 @@ struct WeekReplicaTests {
         #expect(days[0] == .meal("curry"))
     }
 
+    @Test func draggingAMealOntoAnOpenDayMovesItWithUndo() async {
+        phone.store.moveMeal(from: date("2026-10-17"), to: date("2026-10-21")) { _ in "Curry" }
+
+        #expect(days[0] == .open)
+        #expect(days[4] == .meal("curry"))
+        #expect(phone.undo.banner?.message == "Moved Curry to Wednesday")
+
+        phone.undo.undoTapped()
+        #expect(days[0] == .meal("curry"))
+        #expect(days[4] == .open)
+    }
+
+    @Test func draggingAMealOntoAPlannedDaySwapsThemAndSendsBothDays() async {
+        phone.store.plan("soup", on: date("2026-10-19"))
+        phone.store.moveMeal(from: date("2026-10-17"), to: date("2026-10-19")) { _ in "Curry" }
+
+        #expect(days[0] == .meal("soup"))
+        #expect(days[2] == .meal("curry"))
+        #expect(phone.undo.banner?.message == "Swapped Saturday and Monday")
+    }
+
     @Test func outOnlyAppliesToAnEveningWithNoMeal() {
         phone.store.setOut(date("2026-10-17"), true)
         phone.store.setOut(date("2026-10-18"), true)

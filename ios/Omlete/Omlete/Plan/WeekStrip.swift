@@ -11,6 +11,12 @@ struct WeekStrip: View {
     /// What the calendar says about each evening, when it is on.
     var evenings: [PlanDate: CalendarDays.Evening] = [:]
     let onSelect: (PlanDate) -> Void
+    /// A planned evening, held and dragged onto another.
+    var onMove: ((_ from: PlanDate, _ to: PlanDate) -> Void)? = nil
+
+    /// The planned evening held, and the one under the finger, while a meal is dragged.
+    @State private var lifted: PlanDate?
+    @State private var hovered: PlanDate?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -37,12 +43,67 @@ struct WeekStrip: View {
                                 .stroke(Color.accentColor, lineWidth: 2)
                         }
                     }
+                    .overlay {
+                        if lifted != nil, hovered == day.date, lifted != day.date {
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                        }
+                    }
+                    .scaleEffect(lifted == day.date ? 1.12 : 1)
+                    .opacity(lifted == day.date ? 0.6 : 1)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(describe(day))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityActions { moveActions(day) }
                 .accessibilityIdentifier("plan.day.\(day.date.iso)")
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+        .simultaneousGesture(moveGesture, isEnabled: onMove != nil)
+        .animation(.snappy(duration: 0.2), value: lifted)
+        .sensoryFeedback(.impact(weight: .light), trigger: lifted) { _, now in now != nil }
+    }
+
+    @State private var stripWidth: CGFloat = 0
+
+    /// The evening under a point of the strip: seven equal columns.
+    private func day(at x: CGFloat) -> PlanDate? {
+        guard stripWidth > 0, !days.isEmpty else { return nil }
+        let column = Int((x / stripWidth * CGFloat(days.count)).rounded(.down))
+        return days[min(max(column, 0), days.count - 1)].date
+    }
+
+    /// Hold a planned evening for a moment, then drag it along the strip: a
+    /// tap still selects, and the hold keeps a swipe from picking anything up.
+    private var moveGesture: some Gesture {
+        LongPressGesture(minimumDuration: 0.3)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                guard case .second(true, let drag) = value, let drag else { return }
+                if lifted == nil {
+                    guard let from = day(at: drag.startLocation.x),
+                          days.first(where: { $0.date == from })?.plan.meal != nil
+                    else { return }
+                    lifted = from
+                }
+                hovered = day(at: drag.location.x)
+            }
+            .onEnded { value in
+                defer { (lifted, hovered) = (nil, nil) }
+                guard case .second(true, let drag) = value, let drag, let from = lifted,
+                      let to = day(at: drag.location.x), to != from
+                else { return }
+                onMove?(from, to)
+            }
+    }
+
+    /// VoiceOver's way to drag: "Move to Wednesday" for each other evening.
+    @ViewBuilder private func moveActions(_ day: PlanDay) -> some View {
+        if let onMove, day.plan.meal != nil {
+            ForEach(days.filter { $0.date != day.date }) { other in
+                Button("Move to \(other.date.dayLong)") { onMove(day.date, other.date) }
             }
         }
     }
@@ -75,3 +136,4 @@ struct WeekStrip: View {
         return "\(when), \(what)\(calendar.map { ", calendar: \($0)" } ?? "")"
     }
 }
+

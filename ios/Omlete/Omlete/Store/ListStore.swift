@@ -164,6 +164,21 @@ struct StoreDependencies {
         })
     }
 
+    /// Drags the meal on `from` onto `to`: onto an open evening it moves, onto
+    /// a planned one the two swap. At once, with Undo, and offline like any day change.
+    func moveMeal(from: PlanDate, to: PlanDate, title: (RecipeID) -> String) {
+        guard let days = replica.current?.days else { return }
+        let changes = MealMove.changes(days, from: from, to: to)
+        guard changes.count == 2, case .meal(let moved) = changes[0].plan else { return }
+        let before = changes.compactMap { change in days.first { $0.date == change.date }.map { ($0.date, $0.plan) } }
+        for change in changes { apply(.setDay(change.date, change.plan)) }
+        let message = changes[1].plan.meal != nil
+            ? "Swapped \(from.dayLong) and \(to.dayLong)" : "Moved \(title(moved)) to \(to.dayLong)"
+        deps.undo.offer(message, undo: { [weak self] in
+            for (date, plan) in before { self?.apply(.setDay(date, plan)) }
+        })
+    }
+
     /// A quick night, or not. Keeps the evening's meal and whether it is out. Works offline.
     func setQuick(_ date: PlanDate, _ quick: Bool) {
         guard let day = day(date), day.quick != quick else { return }
