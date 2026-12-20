@@ -20,17 +20,26 @@ struct HomeScreen: View {
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("home.actionError")
             }
-            if let shelf = library.cookShelf {
-                cookSection(shelf)
-            }
             if case .sections(let lists, let picks) = content {
+                // The current list leads, with its meals under it; a deleted one
+                // hands over to the next while its Undo shows.
+                let current = lists.first { $0.id == library.currentList?.id } ?? lists.first
                 Section("Lists") {
                     if lists.isEmpty {
                         Label("\(HomeContent.noListsTitle). \(HomeContent.noListsInvitation)", systemImage: "calendar")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(lists) { row in
-                        listRow(row)
+                    if let current {
+                        listRow(current, isCurrent: true)
+                        currentMeals(current)
+                    }
+                }
+                let others = lists.filter { $0.id != current?.id }
+                if !others.isEmpty {
+                    Section("Other lists") {
+                        ForEach(others) { row in
+                            listRow(row)
+                        }
                     }
                 }
                 if let week = chef.week.shown {
@@ -146,11 +155,23 @@ struct HomeScreen: View {
         }
     }
 
-    /// "What's for dinner?" answered above the fold: the meals on the list
-    /// last opened, one tap from cooking. Warming them means that tap usually
-    /// works with no signal.
-    private func cookSection(_ shelf: CookShelf) -> some View {
-        Section("Cook from \(shelf.listName)") {
+    /// The current list's meals under it in the same card, each one tap from
+    /// Cook, so opening the app to shop or to cook starts from one place.
+    /// Warming them means that tap usually works with no signal.
+    @ViewBuilder private func currentMeals(_ list: ListSummary) -> some View {
+        if list.meals.isEmpty {
+            Button {
+                navigation.push(.plan(list.id), on: .home)
+            } label: {
+                Text("No meals on this list yet. Open it to add some, and they'll be here to cook.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home.currentList.noMeals")
+        } else if let shelf = library.cookShelf, shelf.listID == list.id {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(shelf.meals) { meal in
@@ -166,13 +187,13 @@ struct HomeScreen: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
             .scrollIndicators(.hidden)
             .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        }
-        .task(id: shelf.meals.map(\.id)) {
-            await kitchen.warm(shelf.meals.map(\.id))
+            .task(id: shelf.meals.map(\.id)) {
+                await kitchen.warm(shelf.meals.map(\.id))
+            }
         }
     }
 
@@ -214,21 +235,31 @@ struct HomeScreen: View {
         }
     }
 
-    private func listRow(_ row: ListSummary) -> some View {
+    /// A list's row. The current list's says Open list and leaves its meals
+    /// to the cards under it; the others name their meals.
+    private func listRow(_ row: ListSummary, isCurrent: Bool = false) -> some View {
         HStack(alignment: .top) {
             Button {
                 navigation.push(.plan(row.id), on: .home)
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(row.name)
-                        .font(.headline)
+                        .font(isCurrent ? .title3.weight(.semibold) : .headline)
                     Text(counts(for: row))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if row.itemCount > 0 {
                         ProgressView(value: Double(row.checkedCount), total: Double(row.itemCount))
                     }
-                    if !row.meals.isEmpty {
+                    if isCurrent {
+                        HStack(spacing: 2) {
+                            Text("Open list")
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                    } else if !row.meals.isEmpty {
                         Text(row.meals.map(\.title).joined(separator: " · "))
                             .font(.footnote)
                             .foregroundStyle(.secondary)

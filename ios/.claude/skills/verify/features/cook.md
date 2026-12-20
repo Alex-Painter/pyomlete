@@ -15,7 +15,7 @@ One recipe, full screen over the whole app, screen kept awake. An overview with 
 
 ## How to get to it (user POV)
 
-- On Home, tap a card under "Cook from <list>". Or in Plan, tap a meal chip and choose Cook this. Or on a recipe page, tap Cook.
+- On Home, tap a meal card in the current list's card. Or in Plan, tap a meal chip and choose Cook this. Or on a recipe page, tap Cook.
 
 ## Driving it with omlete-ios-verify
 
@@ -37,7 +37,7 @@ Preconditions:
 
 ## Gotchas
 
-- The recipe title, "You'll need" and Home's "Cook from ..." are titles and section headers, which are not in the UI tree. Check them in the screenshot.
+- The recipe title, "You'll need" and Home's "Other lists" are titles and section headers, which are not in the UI tree. Check them in the screenshot.
 - An ingredient row's label is `<name>, <quantity>`, so `expect "eggs, 8"` matches it.
 - Timer ids are positions, counted from 0: `cook.startTimer.<n>` among the times found in the step, `cook.timerChip.<n>` and `cook.dismissTimer.<n>` among the running timers.
 - `api start` begins a new `api.log`, so read the meal `PUT`s you need before stopping the API.
