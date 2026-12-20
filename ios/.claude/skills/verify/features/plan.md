@@ -24,7 +24,7 @@ One list. A week list opens on its seven evenings: a Week and List switch and a 
 - `plan-quick-add` parses typed text ("2 onions, 500g mince") into items and files each under a guessed aisle.
 - `plan-check` ticks an item off into "Got it" and back from the circle at the start of its row. No Undo banner here: the row is still on screen.
 - `plan-edit` opens the item sheet from a tap anywhere else on the row, "Got it" rows included: name, amount, unit, aisle, and Delete. Tapping a row never checks it; that is Shop.
-- `plan-delete` removes an item (swipe, or the sheet's Delete) and "Clear checked" removes every ticked one. Both hide at once and are sent only after the Undo banner.
+- `plan-delete` removes an item (the row's bin `plan.itemDelete.<itemID>`, labelled "Delete <name>", on Got it rows too; a swipe; or the sheet's Delete) and "Clear checked" removes every ticked one. Both hide at once and are sent only after the Undo banner.
 - `plan-rename` renames the list from the pencil button.
 - `plan-offline-day` plans an evening with the API stopped; it shows at once and reaches the server when the API is back.
 - `plan-start-shopping` opens Shop.
@@ -81,6 +81,7 @@ A plain list:
 The items, on a plain list or a week list's List view:
 
 - **Quick add.** `$V type plan.quickAddField "2 onions, 500g mince"`, `$V tap plan.quickAddButton`, `$V expect "mince"`. The API then lists `onions` (2, Fresh Produce) and `mince` (500, `g`, Meat & Fish).
+- **Quick delete.** On the plain list, `$V tap plan.itemDelete.<milk>`: the row goes, the tap's screenshot has the banner `Removed milk` with Undo, and the API still has milk until the banner ends (about five seconds), then not. `$V tap plan.itemDelete.<bananas> then undo.button` brings the row back and the API keeps bananas. The rows end in a bin, with no chevron; Shop's rows have none.
 - **Check.** `$V tap plan.itemCheck.<itemID>`, and the API shows the item checked. "Got it (1)" heads the last section, which the Quick add step's two items push below the fold, so `$V swipe plan.list up` and then `$V expect "Got it (1)"`. To uncheck, `$V tap plan.itemCheck.<itemID>` again there, then `$V gone "Got it (1)"`.
 - **Edit.** `$V tap plan.itemRow.<itemID>`, `$V expect-id itemSheet.nameField` (the API still shows the item unchecked), `$V type itemSheet.nameField "oat milk"`, `$V tap itemSheet.saveButton`, `$V expect "Oat milk"`.
 - **Delete with Undo.** `$V tap plan.itemRow.<itemID>`, then `$V tap itemSheet.deleteButton then undo.button`, then `$V expect "<name>"`. Seven seconds later the API still has the item. Without `then undo.button`, the tap's own `NN-tap.json` holds `Removed <name>`, and seven seconds later the API has dropped it.

@@ -383,6 +383,8 @@ struct PlanScreen: View {
             store.setChecked(item.id, !item.checked)
         } onEdit: {
             editing = item.id
+        } onDelete: {
+            store.remove([item.id], saying: "Removed \(item.name)")
         }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) {

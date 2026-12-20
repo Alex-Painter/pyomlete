@@ -2,12 +2,15 @@ import SwiftUI
 
 /// One list item. Without `onEdit` the whole row toggles (Shop). With it, only
 /// the circle toggles and the rest of the row opens the item for editing (Plan).
+/// With `onDelete` too, a bin at the end of the row deletes it in one tap, with
+/// no confirm: the Undo banner that follows is the safety net.
 struct ItemRow: View {
     let item: ListItem
     let identifier: String
     var large = false
     let onToggle: () -> Void
     var onEdit: (() -> Void)?
+    var onDelete: (() -> Void)?
 
     private var quantity: String { formatQuantity(item.amount, item.unit) }
     private var mealCount: Int { item.sources.count(where: { $0.recipeID != nil }) }
@@ -32,9 +35,11 @@ struct ItemRow: View {
                     Button(action: onEdit) {
                         HStack(spacing: 12) {
                             details
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                            if onDelete == nil {
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
                         .frame(minHeight: large ? 44 : 28)
                         .contentShape(Rectangle())
@@ -43,6 +48,22 @@ struct ItemRow: View {
                     .accessibilityLabel("Edit \(item.name)")
                     .accessibilityValue(quantity)
                     .accessibilityIdentifier(identifier)
+
+                    if let onDelete {
+                        Button(action: onDelete) {
+                            Image(systemName: "trash")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                // A 44pt target, as the circle has, without growing the row.
+                                .frame(width: 28, height: 28)
+                                .padding(8)
+                                .contentShape(Rectangle())
+                                .padding(-8)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Delete \(item.name)")
+                        .accessibilityIdentifier(identifier.replacing(".itemRow.", with: ".itemDelete."))
+                    }
                 }
             } else {
                 Button(action: onToggle) {
