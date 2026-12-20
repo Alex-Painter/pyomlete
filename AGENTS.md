@@ -10,6 +10,10 @@ Guidance for coding agents (Claude Code, Codex and others) working in this repos
 
 When a project or design discussion settles something (a priority, a product rule, a trade-off), record the decision and the reason for it in `docs/` in the same change, so future work starts from it instead of rediscovering it. Product and UX decisions go in `docs/DESIGN.md` (Context and Decisions); a larger feature gets its own doc, like `docs/PRD_URL_IMPORT.md`. Update or remove an entry when a decision is reversed.
 
+## Shipping changes
+
+Commit and push straight to `main`; don't open pull requests until Alex says otherwise (Alex, 20 Dec 2026). Run the checks for what you changed (`npm run test`, the server tests, the iOS build and tests) and verify UI work with `verify-omlete` before pushing, because there is no review step in between. This also covers iOS ports below: push them to `main` rather than opening a port PR.
+
 ## Overview
 
 Omlete helps people eat better with less effort: it turns recipes (from a link, a description or photos) into shopping lists that are easy to edit and work in the shop with no signal, suggests new meals from your taste, and walks you through cooking. Claude does the recipe extraction and suggestions. The app is split into a Python/FastAPI backend (`/server`) and a React/TanStack Start frontend (`/client`), deployed as two separate services on Railway. A native iOS client is being built in `/ios`.
@@ -111,7 +115,7 @@ A native SwiftUI client lives in `ios/` (Xcode project at `ios/Omlete/Omlete.xco
 
 ### Keeping iOS in step with the web
 
-Every change to the web app gets the same change on iOS. When a PR that changes `client/` merges, port it to `ios/` in its own PR, following `ios/CLAUDE.md`, and add or update its row in `docs/IOS_PARITY.md` (the web PR, the iOS PR, and its state). A web PR with nothing to port gets a row saying why. A port changes only what the web change needs, keeps the same behaviour, wording and accessibility identifiers, and is not done until it builds and the iOS tests pass on a Mac.
+Every change to the web app gets the same change on iOS. When a change to `client/` lands on `main`, port it to `ios/` in its own commit, following `ios/CLAUDE.md`, and add or update its row in `docs/IOS_PARITY.md` (the web PR, the iOS PR, and its state). A web PR with nothing to port gets a row saying why. A port changes only what the web change needs, keeps the same behaviour, wording and accessibility identifiers, and is not done until it builds and the iOS tests pass on a Mac.
 
 ## shadcn Components
 
