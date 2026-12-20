@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ApiError, apiFetch, apiJson } from '@/lib/api'
+import { ApiError, apiJson } from '@/lib/api'
 import {
   applyOps,
   cancelOp,
@@ -290,24 +290,33 @@ export function useListActions(listId: string) {
     [queryClient, listId, showUndo, removeRecipe, undoRemoval],
   )
 
+  /** Put one aisle's items in this order. Works offline, like every list change. */
   const reorder = useCallback(
-    (category: string, itemIds: string[]) => {
-      setList((l) => {
-        const byId = new Map(l.items.map((i) => [i.id, i]))
-        const ordered = itemIds
-          .map((id) => byId.get(id))
-          .filter((i): i is ListItem => i != null && i.category === category)
-        const ids = new Set(ordered.map((i) => i.id))
-        const queue = [...ordered]
-        return { ...l, items: l.items.map((i) => (ids.has(i.id) ? queue.shift()! : i)) }
+    (category: string, itemIds: string[]) => apply({ kind: 'reorder', listId, category, itemIds }),
+    [apply, listId],
+  )
+
+  /**
+   * An item dragged into another aisle: it takes that aisle and lands where it
+   * was dropped. Applies at once, with Undo, which puts it back in its old
+   * aisle and place.
+   */
+  const moveToCategory = useCallback(
+    (item: ListItem, category: string, orderInCategory: string[]) => {
+      const before = current()?.items ?? []
+      const from = item.category
+      const fromOrder = before.filter((i) => i.category === from).map((i) => i.id)
+      apply({ kind: 'patch', listId, itemId: item.id, updates: { category } })
+      apply({ kind: 'reorder', listId, category, itemIds: orderInCategory })
+      showUndo({
+        message: `Moved ${item.name} to ${category}`,
+        onUndo: () => {
+          apply({ kind: 'patch', listId, itemId: item.id, updates: { category: from } })
+          apply({ kind: 'reorder', listId, category: from, itemIds: fromOrder })
+        },
       })
-      void apiFetch(`/api/lists/${listId}/items/reorder`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ category, item_ids: itemIds }),
-      }).catch(() => {})
     },
-    [setList, listId],
+    [apply, listId, showUndo],
   )
 
   return {
@@ -324,5 +333,6 @@ export function useListActions(listId: string) {
     moveMeal,
     setCooked,
     reorder,
+    moveToCategory,
   }
 }

@@ -95,6 +95,38 @@ describe('applyOps', () => {
   })
 })
 
+describe('an item dragged into another aisle', () => {
+  const three: ListDetail = {
+    ...list,
+    items: [
+      list.items[0],
+      list.items[1],
+      { ...list.items[1], id: 'c', name: 'milk', sources: [] },
+    ],
+  }
+
+  it('takes the new aisle, then its place in it', () => {
+    // onion dropped between eggs and milk.
+    const next = applyOps(three, [
+      { opId: '1', listId: 'L', kind: 'patch', itemId: 'a', updates: { category: 'Dairy & Eggs' } },
+      { opId: '2', listId: 'L', kind: 'reorder', category: 'Dairy & Eggs', itemIds: ['b', 'a', 'c'] },
+    ])
+    expect(next.items.map((i) => [i.name, i.category])).toEqual([
+      ['eggs', 'Dairy & Eggs'],
+      ['onion', 'Dairy & Eggs'],
+      ['milk', 'Dairy & Eggs'],
+    ])
+  })
+
+  it('leaves other aisles and unnamed items where they are', () => {
+    const next = applyOps(three, [
+      { opId: '1', listId: 'L', kind: 'reorder', category: 'Dairy & Eggs', itemIds: ['c', 'a', 'b'] },
+    ])
+    // onion is in another aisle, so it is ignored, as the server ignores it.
+    expect(next.items.map((i) => i.id)).toEqual(['a', 'c', 'b'])
+  })
+})
+
 describe('applyOps setDay', () => {
   it('sets a day, and a recipe new to the list joins it', () => {
     const next = applyOps(weekList, [
@@ -297,6 +329,15 @@ describe('send order', () => {
     expect(pendingOpsFor('L').map((o) => o.kind)).toEqual(['removeRecipe', 'setDay'])
     // Let the flush the overdue removal scheduled finish before the next test.
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+  })
+
+  it('an aisle move is sent as the new aisle, then the order', async () => {
+    enqueue({ kind: 'patch', listId: 'L', itemId: 'a', updates: { category: 'Dairy & Eggs' } })
+    enqueue({ kind: 'reorder', listId: 'L', category: 'Dairy & Eggs', itemIds: ['b', 'a'] })
+    await flushQueue()
+    expect(sent()).toEqual(['PATCH /api/lists/L/items/a', 'PUT /api/lists/L/items/reorder'])
+    const body = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
+    expect(body).toEqual({ category: 'Dairy & Eggs', item_ids: ['b', 'a'] })
   })
 
   it('an op waits behind an earlier one for its list that is not due yet', async () => {
