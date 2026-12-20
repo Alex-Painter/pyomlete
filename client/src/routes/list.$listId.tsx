@@ -28,7 +28,13 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import type { DragEndEvent, DragStartEvent, Modifier } from '@dnd-kit/core'
+import type {
+  CollisionDetection,
+  DragEndEvent,
+  DragOverEvent,
+  DragStartEvent,
+  Modifier,
+} from '@dnd-kit/core'
 import { restrictToVerticalAxis, restrictToWindowEdges, snapCenterToCursor } from '@dnd-kit/modifiers'
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -773,7 +779,7 @@ function ItemsSection({
         onToggle={(item) => actions.setChecked(item, !item.checked)}
         onEdit={onEdit}
         onDelete={(item) => actions.removeItems([item], `Removed ${item.name}`)}
-        onMove={(item, category) => actions.update(item.id, { category })}
+        onMove={actions.moveToCategory}
         onReorder={actions.reorder}
       />
 
@@ -926,24 +932,32 @@ function ItemsByCategory({
   onToggle: (item: ListItem) => void
   onEdit: (item: ListItem) => void
   onDelete: (item: ListItem) => void
-  onMove: (item: ListItem, category: string) => void
+  /** An item dropped in another aisle, with that aisle's new order. */
+  onMove: (item: ListItem, category: string, order: string[]) => void
   onReorder: (category: string, ids: string[]) => void
 }) {
+  /**
+   * While a row is dragged, each aisle's item ids as they stand mid-drag: the
+   * row joins whichever aisle it is over, so that aisle opens a gap for it.
+   */
+  const [dragGroups, setDragGroups] = useState<Map<string, string[]> | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   // Aisles can sit side by side on a wide screen, so a mouse may drag sideways
   // there. Phones keep drags vertical.
   const freeDrag = useMediaQuery('(min-width: 1280px)')
   const order = new Map(categories.map((c, i) => [c, i]))
-  const groups = new Map<string, ListItem[]>()
+  const groups = new Map<string, string[]>()
   for (const item of items) {
     const cat = item.category || 'Other'
     if (!groups.has(cat)) groups.set(cat, [])
-    groups.get(cat)!.push(item)
+    groups.get(cat)!.push(item.id)
   }
-  const sorted = [...groups.entries()].sort(
+  const shown = dragGroups ?? groups
+  const sorted = [...shown.entries()].sort(
     ([a], [b]) => (order.get(a) ?? 999) - (order.get(b) ?? 999),
   )
   const byId = new Map(items.map((i) => [i.id, i]))
+  const active = activeId ? byId.get(activeId) : undefined
 
   // A mouse drags after moving a few pixels. A finger drags after a short
   // hold, so swipes and scrolling stay free; a hold released without moving
@@ -953,65 +967,124 @@ function ItemsByCategory({
     useSensor(TouchSensor, { activationConstraint: { delay: 380, tolerance: 8 } }),
   )
 
+  const aisleOf = (g: Map<string, string[]>, id: string) => {
+    if (id.startsWith('cat:')) return g.has(id.slice(4)) ? id.slice(4) : undefined
+    for (const [cat, ids] of g) if (ids.includes(id)) return cat
+    return undefined
+  }
+
   const onDragStart = (e: DragStartEvent) => {
     setActiveId(String(e.active.id))
+    setDragGroups(new Map([...groups].map(([c, ids]) => [c, [...ids]])))
     if ('vibrate' in navigator) navigator.vibrate(10)
   }
 
-  const onDragEnd = ({ active, over, delta }: DragEndEvent) => {
+  // Crossing into another aisle moves the row there at once, above the row
+  // it's over (below it past that row's middle), or first under a header.
+  const onDragOver = ({ active: a, over }: DragOverEvent) => {
+    if (!over || !dragGroups) return
+    const id = String(a.id)
+    const overId = String(over.id)
+    const from = aisleOf(dragGroups, id)
+    const to = aisleOf(dragGroups, overId)
+    if (!from || !to || from === to) return
+    const target = dragGroups.get(to)!
+    let index = 0
+    if (!overId.startsWith('cat:')) {
+      index = target.indexOf(overId)
+      const dragged = a.rect.current.translated
+      if (dragged && dragged.top + dragged.height / 2 > over.rect.top + over.rect.height / 2) index++
+    }
+    const next = new Map(dragGroups)
+    next.set(from, dragGroups.get(from)!.filter((x) => x !== id))
+    next.set(to, [...target.slice(0, index), id, ...target.slice(index)])
+    setDragGroups(next)
+  }
+
+  const endDrag = () => {
     setActiveId(null)
-    const item = byId.get(String(active.id))
-    if (!item) return
+    setDragGroups(null)
+  }
+
+  const onDragEnd = ({ active: a, over, delta }: DragEndEvent) => {
+    const g = dragGroups
+    endDrag()
+    const item = byId.get(String(a.id))
+    if (!item || !g) return
     if (Math.abs(delta.x) < 8 && Math.abs(delta.y) < 8) {
       onEdit(item)
       return
     }
-    if (!over) return
-    const overId = String(over.id)
-    const target = overId.startsWith('cat:') ? overId.slice(4) : byId.get(overId)?.category
+    const target = aisleOf(g, item.id)
     if (!target) return
-    if (target !== item.category) {
-      onMove(item, target)
+    let ids = g.get(target)!
+    const overId = over ? String(over.id) : null
+    if (overId && !overId.startsWith('cat:') && ids.includes(overId)) {
+      ids = arrayMove(ids, ids.indexOf(item.id), ids.indexOf(overId))
+    }
+    if (target !== (item.category || 'Other')) {
+      onMove(item, target, ids)
       return
     }
-    const ids = (groups.get(target) ?? []).map((i) => i.id)
-    const from = ids.indexOf(item.id)
-    const to = ids.indexOf(overId)
-    if (from !== -1 && to !== -1 && from !== to) onReorder(target, arrayMove(ids, from, to))
+    const before = groups.get(target) ?? []
+    if (ids.some((id, i) => id !== before[i])) onReorder(target, ids)
   }
 
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCenter}
+      collisionDetection={pointerFirst}
       modifiers={freeDrag ? undefined : [restrictToVerticalAxis]}
       onDragStart={onDragStart}
+      onDragOver={onDragOver}
       onDragEnd={onDragEnd}
-      onDragCancel={() => setActiveId(null)}
+      onDragCancel={endDrag}
     >
       {/* Aisles flow into two columns when the list has the room (a plain list on a
           wide screen), so the whole list is in view at once. */}
       <div className="flex flex-col gap-4 @3xl:block @3xl:columns-2 @3xl:gap-6 @3xl:*:mb-4 @3xl:*:break-inside-avoid">
-        {sorted.map(([category, catItems]) => (
+        {sorted.map(([category, ids]) => (
           <CategoryGroup key={category} category={category} highlight={activeId != null}>
-            <SortableContext items={catItems.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-                {catItems.map((item) => (
-                  <SortableRow
-                    key={item.id}
-                    item={item}
-                    onToggle={() => onToggle(item)}
-                    onEdit={() => onEdit(item)}
-                    onDelete={() => onDelete(item)}
-                  />
-                ))}
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              <div className="min-h-12 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
+                {ids.map((id) => {
+                  const item = byId.get(id)
+                  if (!item) return null
+                  return (
+                    <SortableRow
+                      key={id}
+                      item={item}
+                      onToggle={() => onToggle(item)}
+                      onEdit={() => onEdit(item)}
+                      onDelete={() => onDelete(item)}
+                    />
+                  )
+                })}
               </div>
             </SortableContext>
           </CategoryGroup>
         ))}
       </div>
+      {/* The row being dragged floats above the page, so it is never clipped by
+          its aisle's card on the way to another aisle. */}
+      <DragOverlay dropAnimation={null}>
+        {active && (
+          <div className="overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-line">
+            <ListRow item={active} onToggle={() => {}} onEdit={() => {}} onDelete={() => {}} />
+          </div>
+        )}
+      </DragOverlay>
     </DndContext>
   )
+}
+
+/**
+ * The row or aisle header under the pointer or finger, else the nearest one,
+ * so a row dropped in the gap between aisles still lands somewhere sensible.
+ */
+const pointerFirst: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : closestCenter(args)
 }
 
 function CategoryGroup({
@@ -1023,7 +1096,7 @@ function CategoryGroup({
   highlight: boolean
   children: React.ReactNode
 }) {
-  // The header is a drop target: drag an item onto it to re-file it.
+  // The header is a drop target too: drop an item on it to file it first there.
   const { setNodeRef, isOver } = useDroppable({ id: `cat:${category}` })
   return (
     <section>
@@ -1060,7 +1133,13 @@ function SortableRow({
     <ListRow
       item={item}
       rowRef={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // The row stays in its place as a faint gap; the copy under the finger
+      // is the DragOverlay's.
+      style={{
+        transform: CSS.Translate.toString(transform),
+        transition,
+        opacity: isDragging ? 0.35 : undefined,
+      }}
       gestureHandlers={listeners as never}
       dragging={isDragging}
       onToggle={onToggle}

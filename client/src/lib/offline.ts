@@ -12,6 +12,8 @@
  *
  * Setting a day of a week list rides the queue too. Last write wins per day,
  * the same rule as items. So does marking a meal cooked, last write per meal.
+ * So does the order of an aisle's items, so an item dragged into another aisle
+ * reaches the server as its new aisle first and then its place in it.
  *
  * Ops for one list reach the server in the order they were made: a later op
  * waits behind an earlier one that isn't due yet.
@@ -33,6 +35,8 @@ export type QueuedOp = { opId: string; listId: string; notBefore?: number } & (
       quick?: boolean
     }
   | { kind: 'setCooked'; recipeId: string; cooked: boolean }
+  /** The order of one aisle's items, as dragged. */
+  | { kind: 'reorder'; category: string; itemIds: string[] }
 )
 
 // Distributive, so each variant keeps its own fields.
@@ -261,6 +265,11 @@ async function send(op: QueuedOp, keepalive: boolean): Promise<Response> {
         method: 'PUT',
         ...json({ cooked: op.cooked }, keepalive),
       })
+    case 'reorder':
+      return apiFetch(`${base}/items/reorder`, {
+        method: 'PUT',
+        ...json({ category: op.category, item_ids: op.itemIds }, keepalive),
+      })
   }
 }
 
@@ -402,9 +411,26 @@ export function applyOps(list: ListDetail, ops: QueuedOp[]): ListDetail {
         cooked = cooked.filter((r) => r !== op.recipeId)
         if (op.cooked && recipes.includes(op.recipeId)) cooked = [...cooked, op.recipeId]
         break
+      case 'reorder':
+        items = reorderItems(items, op.category, op.itemIds)
+        break
     }
   }
   return { ...list, items, recipes, days, cooked }
+}
+
+/**
+ * Mirrors the server: the named items of that aisle take the slots its items
+ * already hold, in the order given. Everything else stays where it is.
+ */
+export function reorderItems(items: ListItem[], category: string, itemIds: string[]): ListItem[] {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const ordered = itemIds
+    .map((id) => byId.get(id))
+    .filter((i): i is ListItem => i != null && i.category === category)
+  const ids = new Set(ordered.map((i) => i.id))
+  const queue = [...ordered]
+  return items.map((i) => (ids.has(i.id) ? queue.shift()! : i))
 }
 
 type WeekFields = 'week_start' | 'days' | 'cooked'
