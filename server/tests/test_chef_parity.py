@@ -55,6 +55,9 @@ NO_TOOL = {
     ("PUT", "/api/recipe-jobs/{key}/photos"): "create_recipe_from_photos",
     # Discover cards are Chef's own ideas. In chat Chef suggests in its reply
     # and saves an idea with create_recipe or import_recipe.
+    # A phone registers its own push token; there is nothing for Chef to say there.
+    ("PUT", "/api/devices/{token}"): "the phone's own registration",
+    ("DELETE", "/api/devices/{token}"): "the phone's own registration",
     ("POST", "/api/suggestions/"): "Chef's own output",
     ("POST", "/api/suggestions/refresh"): "Chef's own output",
     ("POST", "/api/suggestions/clear"): "Chef's own output",

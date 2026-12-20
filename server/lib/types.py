@@ -329,6 +329,12 @@ class PreferenceUpdate(BaseModel):
     forgotten: bool
 
 
+class DeviceRequest(BaseModel):
+    environment: Literal["production", "sandbox"] = "production"
+    week_ready: bool = True
+    recipe_ready: bool = True
+
+
 class WeekPlanRequest(BaseModel):
     # Plan again even though a plan is waiting.
     fresh: bool = False

@@ -23,7 +23,7 @@ from chef import memory as chef_memory
 from chef import week
 from data_models import UserSettingsDocument, WeekPlanDocument
 from lib import analytics
-from services import settings
+from services import notify, settings
 
 logger = logging.getLogger("chef.run")
 
@@ -97,6 +97,11 @@ async def weekly(now: datetime, force: bool = False) -> WeekPlanDocument | None:
         )
     logger.info("Planned the week of %s", week_of)
     analytics.capture("weekly run", outcome="planned", **run_props)
+    # Only the run tells the phone: a week planned on a tap is already on screen.
+    await notify.notify(
+        "week_ready", "Your week is ready", plan.note or "Chef has planned your dinners.",
+        week_of=week_of.isoformat(),
+    )
     return plan
 
 

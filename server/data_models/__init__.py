@@ -409,3 +409,20 @@ class ChefChatDocument(Document):
     class Settings:
         name = "chef_chats"
         indexes = [IndexModel([("updated_at", ASCENDING)])]
+
+
+class DeviceDocument(Document):
+    """A phone that takes push notifications (services/notify.py). The id is its APNs token.
+
+    Each kind can be turned off on the phone; a token Apple says is gone is deleted.
+    """
+
+    id: str
+    # Debug builds get tokens from Apple's sandbox, TestFlight and the App Store from production.
+    environment: Literal["production", "sandbox"] = "production"
+    week_ready: bool = True
+    recipe_ready: bool = True
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    class Settings:
+        name = "devices"

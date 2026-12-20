@@ -38,6 +38,7 @@ async def init_documents(client: AsyncIOMotorClient) -> None:
             d.WeekPlanDocument,
             d.CalendarConnectionDocument,
             d.RecipeImageDocument,
+            d.DeviceDocument,
         ],
     )
 

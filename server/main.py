@@ -38,6 +38,7 @@ from lib.types import (
     CategorizeRequest,
     CategorizeResponse,
     DayUpdateRequest,
+    DeviceRequest,
     ExcludeUpdateRequest,
     ImportFromUrlRequest,
     ItemCreateRequest,
@@ -63,7 +64,7 @@ from lib.types import (
     WeekPlanRequest,
     WeeklyPlanSettings,
 )
-from services import images, lists, memory, recipes, settings
+from services import images, lists, memory, notify, recipes, settings
 from services.errors import AlreadyImported
 from lib.images import NotAnImage, for_model
 from services.recipes import RecipeImage
@@ -489,6 +490,22 @@ async def week_ideas():
             "status": "saving" if idea["status"] == "saving" else "failed",
         })
     return out
+
+
+# --- Devices ---
+# A phone registers its push token for Chef's notifications (services/notify.py).
+
+
+@router.put("/devices/{token}")
+async def register_device(token: str, body: DeviceRequest):
+    """Keep this phone's push token and which notifications it wants. Sent again whenever either changes."""
+    d = await notify.register(token, body.environment, body.week_ready, body.recipe_ready)
+    return {"environment": d.environment, "week_ready": d.week_ready, "recipe_ready": d.recipe_ready}
+
+
+@router.delete("/devices/{token}", status_code=204)
+async def forget_device(token: str):
+    await notify.forget(token)
 
 
 @router.get("/weeks/missed")
@@ -949,6 +966,13 @@ async def _end_save(
     await _written(write, f"Suggestion {s.id} ended {end['status']} (recipe {end.get('recipe_id')})")
 
 
+def _tell_the_phone(recipe: RecipeDocument, body: str) -> None:
+    """A recipe finished in the background: a push, if the phone wants one (services/notify.py)."""
+    title = getattr(recipe, "title", None)
+    if title:
+        notify.notify_later("recipe_ready", f"{title} is ready", body, recipe_id=str(recipe.id))
+
+
 async def _realise_suggestion(s: SuggestionDocument, list_id: str | None) -> None:
     """Turn a suggestion into a saved recipe, off the request path.
 
@@ -971,6 +995,8 @@ async def _realise_suggestion(s: SuggestionDocument, list_id: str | None) -> Non
         error = str(exc.detail if isinstance(exc, HTTPException) else exc)[:200]
         end = {"status": "failed", "error": error}
     await _through_shutdown(_end_save(s, end, recipe, list_id))
+    if end["status"] == "saved":
+        _tell_the_phone(recipe, "Chef saved it to your recipes.")
 
 
 @router.post("/suggestions/{suggestion_id}/save")
@@ -1101,6 +1127,8 @@ async def _run_recipe_job(
         logger.exception("Recipe job %s failed", job.id)
         end = _JOB_FAILED
     await _through_shutdown(_record_end(job, end))
+    if end.status == "saved":
+        _tell_the_phone(recipe, "It's saved to your recipes.")
 
 
 async def _start_recipe_job(

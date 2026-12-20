@@ -43,6 +43,7 @@ The full plan, with the data model, the tool list and a diagram, is the [Chef pl
 | Balance starts from NHS guidance: at least 2 fish dinners a week, 1 of them oily, and red or processed meat on no more than 2 evenings. Code refuses a week plan with red or processed meat on 3 or more evenings; fish is asked for but not enforced, and each new idea declares its protein so it counts | A household that doesn't eat fish could never keep a hard fish rule, while capping red meat is always possible. The rest is guidance the model weighs with taste. |
 | Refresh and the week plan both read the last 7 days' balance (dinners on week lists up to today and meals cooked), so a reason can say "oily fish, after a week without". In chat, `week_balance` answers for a list or the last week | That is what makes balance visible without a tracker: Chef's reasons mention it. |
 | Notifications, iOS first: week ready, recipe ready, Cook timer done | The timer is a local notification. The others are APNs pushes from the server. Permission is asked the first time one is useful, not at launch. |
+| The server sends pushes itself, over HTTP/2 with token auth (`services/notify.py`): a phone registers its token with `PUT /devices/{token}`, saying sandbox or production and which kinds it wants, and a token Apple calls gone is deleted. Week ready is sent only by the weekly run, since a week planned on a tap is already on screen. Recipe ready is sent when a saved idea or a recipe job finishes | No push provider to sign up for. A household has one or two phones, so sending one by one is fine. Without `APNS_KEY`, `APNS_KEY_ID` and `APNS_TEAM_ID` nothing is sent and nothing else changes. Phase 8, started 20 Dec 2026. |
 
 ## Phases
 
@@ -55,6 +56,6 @@ Each phase is its own PR.
 5. A rough nutrition profile on each recipe, so Chef can balance a week. Parked on 18 Oct 2026, built on 20 Dec 2026.
 6. Week cards and Make the list.
 7. Chef runs the week on its own, scheduled by the API server.
-8. iOS notifications. Alex creates the APNs key and turns on the Push capability in Xcode first.
+8. iOS notifications. The server side is built (20 Dec 2026). Alex creates the APNs key, adds it to Railway and turns on the Push capability and the remote-notification background mode in Xcode; the app then registers and handles them.
 
 Still open, with the default the build uses: a week is 5 dinners (3 from the library, 2 new), Chef plans on Sunday at 08:00 UK time (a setting), and inferred preferences are shown with their evidence.
