@@ -34,4 +34,5 @@ The app is organised by the four modes in `docs/PRINCIPLES.md` (Explore, Plan, S
 - [Discover and Cook](./discover-cook.md): Chef's suggestion cards (save, add to list, dismiss) and step-by-step cooking with timers and a rating. Refresh needs real keys.
 - [Recipe library](./recipes.md): search, open, rate, add to a list, edit and delete recipes. No API key needed.
 - [Settings: aisles](./settings-categories.md): add, rename, reorder and delete aisles. No API key needed.
+- [MCP](./mcp.md): another agent drives Omlete over MCP (`$V mcp`), and the web app shows what it did. No key needed for the CRUD tools.
 - [Add a recipe](./ai-recipe-creation.md): one field for a link or a description, or photos. **Needs real keys.**

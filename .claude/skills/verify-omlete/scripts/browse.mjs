@@ -48,7 +48,10 @@ const apiCalls = []
 const problems = []
 const note = (s) => { log.push(s); console.log(s) }
 
-const browser = await chromium.launch()
+// A container that can't download Playwright's Chromium can point at one it has.
+const browser = await chromium.launch(
+  process.env.OMLETE_VERIFY_CHROMIUM ? { executablePath: process.env.OMLETE_VERIFY_CHROMIUM } : {},
+)
 // OMLETE_VERIFY_PHONE=1 drives the phone layout (iPhone-sized, touch) instead of desktop.
 const phone = process.env.OMLETE_VERIFY_PHONE === '1'
 const page = await browser.newPage(

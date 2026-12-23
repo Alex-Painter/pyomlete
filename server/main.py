@@ -12,6 +12,7 @@ from beanie.operators import In
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 from pydantic import BaseModel, ValidationError
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter
 from pymongo.errors import DuplicateKeyError
@@ -31,6 +32,7 @@ from data_models import (
     WeekPlanDocument,
 )
 from lib import analytics
+import mcp_server
 from lib.db import get_motor_client, init_documents
 from lib.types import (
     CalendarSettingsRequest,
@@ -80,7 +82,8 @@ async def lifespan(app: FastAPI):
     client = get_motor_client()
     await init_documents(client)
     weekly_run = asyncio.create_task(run.keep_planning())
-    yield
+    async with mcp_server.new_session_manager().run():
+        yield
     weekly_run.cancel()
     await _end_running_work()
     client.close()
@@ -1306,3 +1309,12 @@ async def undo_chef_action(action_id: PydanticObjectId):
 
 
 app.include_router(router)
+
+# --- MCP ---
+# Another agent can do anything a person can in the apps, at /mcp behind
+# MCP_TOKEN (docs/MCP.md). Its tools call the routes above in memory, so they
+# answer exactly as the apps are answered; tests/test_mcp_parity.py fails when
+# a route has no tool.
+mcp_server.api.use_app(app)
+for _path in ("/mcp", "/mcp/"):
+    app.router.routes.append(Route(_path, endpoint=mcp_server.endpoint, include_in_schema=False))

@@ -7,6 +7,7 @@
 #   omlete-verify doctor                 read-only: is this instance worth driving?
 #   omlete-verify seed                   insert the "Verify Fixture" recipes (local DB only)
 #   omlete-verify browse <path> [steps]  drive the real UI in headless Chromium, save evidence
+#   omlete-verify mcp                    drive the API's MCP endpoint as an agent, save a transcript
 #   omlete-verify down [--keep-db]       stop what `up` started; evidence is kept
 set -euo pipefail
 
@@ -28,6 +29,7 @@ MONGO_CONTAINER=omlete-verify-mongo
 MONGO_IMAGE=mongodb/mongodb-atlas-local:8.0 # Atlas-local: supports $vectorSearch
 MONGO_PORT="${OMLETE_VERIFY_MONGO_PORT:-27018}" # not 27017, to stay off any dev mongo
 LOCAL_DB_URI="mongodb://127.0.0.1:$MONGO_PORT/?directConnection=true"
+VERIFY_MCP_TOKEN="omlete-verify-mcp"
 
 PLAYWRIGHT_VERSION=1.56.1
 
@@ -89,7 +91,10 @@ cmd_setup() {
     (cd "$TOOLS_DIR" && { [ -f package.json ] || echo '{"private":true}' > package.json; } \
       && npm install --no-audit --no-fund --loglevel=error "playwright@$PLAYWRIGHT_VERSION")
   fi
-  if ! (cd "$TOOLS_DIR" && node -e 'const fs=require("fs");process.exit(fs.existsSync(require("playwright").chromium.executablePath())?0:1)'); then
+  if [ -n "${OMLETE_VERIFY_CHROMIUM:-}" ]; then
+    [ -x "$OMLETE_VERIFY_CHROMIUM" ] || die "OMLETE_VERIFY_CHROMIUM is not an executable: $OMLETE_VERIFY_CHROMIUM"
+    say "using the Chromium at OMLETE_VERIFY_CHROMIUM"
+  elif ! (cd "$TOOLS_DIR" && node -e 'const fs=require("fs");process.exit(fs.existsSync(require("playwright").chromium.executablePath())?0:1)'); then
     say "downloading Chromium for playwright"
     (cd "$TOOLS_DIR" && npx --yes playwright install chromium)
   fi
@@ -166,6 +171,8 @@ only if that is what you mean."
       # works; only the AI endpoints (generate/extract/import/suggest/categorize) fail.
       if [ -z "${ANTHROPIC_API_KEY:-}" ] && ! dotenv_has ANTHROPIC_API_KEY; then export ANTHROPIC_API_KEY=omlete-verify-no-key; fi
       if [ -z "${VOYAGE_API_KEY:-}" ] && ! dotenv_has VOYAGE_API_KEY; then export VOYAGE_API_KEY=omlete-verify-no-key; fi
+      # /mcp answers only with a token; this one is for the local verify API only.
+      export MCP_TOKEN="${MCP_TOKEN:-$VERIFY_MCP_TOKEN}"
       nohup .venv/bin/uvicorn main:app --host 127.0.0.1 --port "$API_PORT" > "$RUN_DIR/api.log" 2>&1 &
       echo $! > "$RUN_DIR/api.pid"
     )
@@ -245,6 +252,13 @@ cmd_seed() {
   "$ROOT/server/.venv/bin/python" "$SKILL_DIR/scripts/seed.py" "$LOCAL_DB_URI" "$@"
 }
 
+cmd_mcp() {
+  [ "$(sed -n 's/^db_mode=//p' "$RUN_DIR/state" 2>/dev/null)" = local ] \
+    || die "mcp only drives the local verify DB (OMLETE_VERIFY_DB=local after 'up')"
+  local out="$EVIDENCE_DIR/$(date +%Y%m%d-%H%M%S)-mcp"
+  "$ROOT/server/.venv/bin/python" "$SKILL_DIR/scripts/mcp_check.py" "$API" "${MCP_TOKEN:-$VERIFY_MCP_TOKEN}" "$out"
+}
+
 cmd_browse() {
   [ $# -ge 1 ] || die "usage: omlete-verify browse <path> [--expect TEXT|--click-link TEXT|--click-button TEXT|--expect-url REGEX|--accept-dialogs|--label NAME]..."
   [ -f "$TOOLS_DIR/node_modules/playwright/package.json" ] || die "playwright missing; run: $0 setup"
@@ -285,6 +299,7 @@ case "$sub" in
   doctor|status) cmd_doctor "$@" ;;
   seed)   cmd_seed "$@" ;;
   browse) cmd_browse "$@" ;;
+  mcp)    cmd_mcp "$@" ;;
   down)   cmd_down "$@" ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

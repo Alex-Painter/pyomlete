@@ -29,6 +29,7 @@ What `up` does, and why a plain dev start fails:
 - **API keys are optional for CRUD.** `main.py` builds the Anthropic and Voyage clients at import time. When neither the environment nor `server/.env` has a key, `up` exports a placeholder so the API boots. Every page except the AI paths then works (see `features/ai-recipe-creation.md`).
 - **The frontend needs `VITE_API_URL`.** With it unset, `apiFetch('/api/...')` is a relative fetch against Vite itself, and TanStack's router answers it with a 307 and then a 404 HTML page. There is no dev proxy: `server.proxy` in `vite.config.ts` doesn't work in this stack, because TanStack Start and Nitro handle every request before Vite's proxy middleware runs. `up` exports `VITE_API_URL=http://127.0.0.1:8000`, and an exported `VITE_*` overrides `client/.env`.
 - **127.0.0.1, never localhost.** On at least one dev machine `localhost` resolved to `::1`, where an unrelated Docker container held port 8000 and answered with a bogus 503; uvicorn binds IPv4 only. Every URL here is explicit IPv4, and `doctor` warns when `localhost:8000` is answered by something other than our uvicorn. The backend CORS allowlist names both `http://localhost:5173` and `http://127.0.0.1:5173`, so the web port is fixed at 5173.
+- **No Playwright download?** Some containers can't reach Playwright's CDN. Export `OMLETE_VERIFY_CHROMIUM` with the path of a Chromium you have (in Claude's cloud containers, `/opt/pw-browsers/chromium-*/chrome-linux64/chrome`), and `setup` skips the download and `browse` launches that one.
 - **Ready means:** `GET http://127.0.0.1:8000/api/recipes/` returns 200, and `GET http://127.0.0.1:5173/` returns 200. Logs are in `.verify-run/api.log` and `.verify-run/web.log`.
 
 ### Using real keys or the production DB (opt-in only)
@@ -98,6 +99,14 @@ A 200 on `/recipes` proves nothing, because the shell is served even when every 
 
 Check side effects through the API, not just the UI. For example, after adding an item to a list, `curl -s http://127.0.0.1:8000/api/lists/<id>` must show it. For the per-feature recipes, read [`features/README.md`](features/README.md).
 
+## Drive the MCP endpoint
+
+```bash
+$V mcp
+```
+
+Drives `/mcp` as an agent would, with the official MCP client and the local token, and saves `transcript.json`. Follow it with `browse` to show the agent's changes in the web app: see [`features/mcp.md`](features/mcp.md).
+
 ## Evidence
 
 Each `browse` run writes `verify-artifacts/<timestamp>-<label>/` (gitignored):
@@ -130,4 +139,5 @@ All of these live in `.claude/skills/verify-omlete/scripts/`:
 
 - `omlete-verify`: the entry point above. Run it with no arguments for usage.
 - `seed.py <mongo-uri> [--clear]` is run by `$V seed`. It inserts the two `Verify Fixture ...` recipes, plus cached ingredient categories for `milk` and `bananas`, so `POST /api/categorize` answers from Mongo instead of calling Claude. `--clear` removes them.
+- `mcp_check.py <api> <token> <evidence-dir>` is run by `$V mcp`.
 - `browse.mjs` is run by `$V browse`. It uses Playwright 1.56.1 from `.verify-run/tools`; `setup` downloads Chromium only when that version's browser is missing.
